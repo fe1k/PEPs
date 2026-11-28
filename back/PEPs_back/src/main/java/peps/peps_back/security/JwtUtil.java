@@ -1,84 +1,73 @@
 package peps.peps_back.security;
 
-import io.jsonwebtoken.*;
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtException;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.SignatureAlgorithm;
 import io.jsonwebtoken.security.Keys;
+
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Date;
 
 /**
- * @author Santiago Alexander RODRIGUEZ TRIANA
- * @description JWT utility — generates and validates signed JWT tokens stored as HttpOnly cookies.
- * Token claims:
- *   sub         = login (username)
- *   userId      = database user ID (long)
- *   role        = user role string ("ROLE_ADMIN", "ROLE_SOIGNEUR", "ROLE_CHERCHEUR")
- *   permission  = LEGACY claim ("editor" | "viewer") maintained temporarily for backward compatibility
- *   iat         = issued-at
- *   exp         = expiry (LOGIN_EXPIRY_MS after iat, or Instant.EPOCH for logout tokens)
- * Secret: read from environment variable JWT_SECRET.
- * Falls back to a hardcoded development secret if the env var is absent.
- * IMPORTANT: set JWT_SECRET to a strong random value (>= 256 bits) in production.
+ * Utility class for generating and validating HMAC-SHA256 signed JSON Web Tokens (JWT)
+ * stored in HttpOnly cookies.
+ *
+ * <p>Standardized token claims: </p>
+ * <ul>
+ *   <li>{@code sub}: unique user login</li>
+ *   <li>{@code userId}: database primary key ({@code Long})</li>
+ *   <li>{@code role}: RBAC role ({@code ROLE_ADMIN}, {@code ROLE_SOIGNEUR}, {@code ROLE_CHERCHEUR})</li>
+ *   <li>{@code iat}: issued-at timestamp</li>
+ *   <li>{@code exp}: expiration timestamp ({@value #LOGIN_EXPIRY_MINUTES} minutes after {@code iat})</li>
+ * </ul>
+ *
+ * @author Franco Valdebenito
+ * @version 2.0
  */
-public class JwtUtil {
+public final class JwtUtil {
 
-    /**
-     * 8 hours in milliseconds — token lifetime for a normal login session.
-     * TODO: Change to 30 minutes (30 * 60 * 1000L) when refactoring security/ and controllers/.
-     */
-    private static final long LOGIN_EXPIRY_MS = 8 * 60 * 60 * 1000L;
+    /** Session duration in minutes enforced by security requirement ENF08. */
+    public static final long LOGIN_EXPIRY_MINUTES = 30L;
 
-    /** Cookie name used throughout the application. */
+    /** Token lifetime for an authenticated user session - 30 minutes in milliseconds. */
+    public static final long LOGIN_EXPIRY_MS = LOGIN_EXPIRY_MINUTES * 60L * 1000L;
+
+    /** HttpOnly cookie name used across the web application. */
     public static final String COOKIE_NAME = "jwt";
 
-    // -------------------------------------------------------------------------
-    // Secret key — resolved once at class-load time
-    // -------------------------------------------------------------------------
     private static final SecretKey SECRET_KEY = buildKey();
+
+    private JwtUtil() {
+        // Utility class - prevent instantiation
+    }
 
     private static SecretKey buildKey() {
         String secret = System.getenv("JWT_SECRET");
         if (secret == null || secret.isBlank()) {
-            // Development fallback — NOT secure for production
+            // Development/test fallback - NOT secure for production (change .env)
+            // (>= 256 bits required for HS256)
             secret = "PEPs_DEV_SECRET_CHANGE_ME_IN_PROD_32chars!!";
         }
         return Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
     }
 
-    // -------------------------------------------------------------------------
-    // Token generation
-    // -------------------------------------------------------------------------
-
     /**
-     * Generates a valid JWT token using the new RBAC role model.
-     * Automatically populates the legacy {@code permission} claim so existing controllers
-     * and {@link JwtFilter} continue working until Phase 3 refactoring.
+     * Generates a signed HS256 JWT token for an authenticated user with a 30-minute lifetime.
      *
-     * @param userId database user ID
-     * @param login  username
-     * @param role   RBAC role (e.g., "ROLE_ADMIN", "ROLE_SOIGNEUR", "ROLE_CHERCHEUR")
-     * @return signed JWT string
+     * @param userId database user identifier
+     * @param login  unique username stored as JWT subject
+     * @param role   RBAC role ({@code ROLE_ADMIN}, {@code ROLE_SOIGNEUR}, or {@code ROLE_CHERCHEUR})
+     * @return compact signed JWT string
      */
     public static String generateToken(long userId, String login, String role) {
-        String legacyPermission = resolveLegacyPermission(role);
-        return generateToken(userId, login, role, legacyPermission);
-    }
-
-    /**
-     * Generates a valid JWT token for the given user.
-     *
-     * @deprecated Legacy overload kept temporarily for backward compatibility with unrefactored controllers.
-     *             TODO: Remove the {@code permission} claim once all controllers check {@code role}.
-     */
-    @Deprecated
-    public static String generateToken(long userId, String login, String role, String permission) {
         Instant now = Instant.now();
         return Jwts.builder()
                 .setSubject(login)
                 .claim("userId", userId)
                 .claim("role", role)
-                .claim("permission", permission)
                 .setIssuedAt(Date.from(now))
                 .setExpiration(Date.from(now.plusMillis(LOGIN_EXPIRY_MS)))
                 .signWith(SECRET_KEY, SignatureAlgorithm.HS256)
@@ -86,12 +75,14 @@ public class JwtUtil {
     }
 
     /**
-     * Generates an immediately-expired JWT token.
-     * Used by the logout endpoint to actively invalidate any in-flight requests
-     * that arrive before the browser processes the Max-Age=0 cookie directive.
+     * Generates an immediately expired JWT token (epoch 1970-01-01) used during logout
+     * to invalidate any in-flight requests before the browser clears the cookie.
+     *
+     * @param login unique username
+     * @return compact expired JWT string
      */
     public static String generateExpiredToken(String login) {
-        Instant past = Instant.EPOCH; // 1970-01-01 — always expired
+        Instant past = Instant.EPOCH;
         return Jwts.builder()
                 .setSubject(login)
                 .setIssuedAt(Date.from(past))
@@ -100,16 +91,12 @@ public class JwtUtil {
                 .compact();
     }
 
-    // -------------------------------------------------------------------------
-    // Token validation
-    // -------------------------------------------------------------------------
-
     /**
-     * Parses and validates the given token.
+     * Parses and validates a raw JWT string, verifying both its HMAC signature and expiration.
      *
-     * @param token the raw JWT string (from the cookie value)
-     * @return the Claims if the token is valid and not expired, or {@code null}
-     *         if the token is missing, malformed, expired, or has a bad signature
+     * @param token raw JWT string extracted from the {@value #COOKIE_NAME} cookie
+     * @return parsed {@link Claims} if valid and active, or {@code null} if missing,
+     *         malformed, tampered with, or expired
      */
     public static Claims validateToken(String token) {
         if (token == null || token.isBlank()) {
@@ -122,19 +109,7 @@ public class JwtUtil {
                     .parseClaimsJws(token)
                     .getBody();
         } catch (JwtException | IllegalArgumentException e) {
-            // Expired, invalid signature, malformed — all treated the same
             return null;
         }
-    }
-
-    /**
-     * Temporary adapter translating modern RBAC roles to the legacy permission claim.
-     * TODO: Delete this helper when removing legacy permission support.
-     */
-    private static String resolveLegacyPermission(String role) {
-        if ("ROLE_ADMIN".equals(role) || "ROLE_SOIGNEUR".equals(role)) {
-            return "editor";
-        }
-        return "viewer";
     }
 }

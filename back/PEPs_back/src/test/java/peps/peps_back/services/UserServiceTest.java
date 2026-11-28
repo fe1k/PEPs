@@ -18,10 +18,7 @@ import peps.peps_back.repositories.SpeciesRepository;
 import peps.peps_back.repositories.UserRepository;
 import peps.peps_back.security.JwtUtil;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -115,7 +112,7 @@ class UserServiceTest {
         assertEquals("admin", claims.getSubject());
         assertEquals(1L, claims.get("userId", Long.class));
         assertEquals(UserService.ROLE_ADMIN, claims.get("role", String.class));
-        assertEquals("editor", claims.get("permission", String.class));
+        assertNull(claims.get("permission"));
     }
 
     @Test
@@ -133,7 +130,7 @@ class UserServiceTest {
         assertEquals("soigneur_ara", claims.getSubject());
         assertEquals(2L, claims.get("userId", Long.class));
         assertEquals(UserService.ROLE_SOIGNEUR, claims.get("role", String.class));
-        assertEquals("editor", claims.get("permission", String.class));
+        assertNull(claims.get("permission"));
     }
 
     @Test
@@ -151,7 +148,7 @@ class UserServiceTest {
         assertEquals("chercheur1", claims.getSubject());
         assertEquals(3L, claims.get("userId", Long.class));
         assertEquals(UserService.ROLE_CHERCHEUR, claims.get("role", String.class));
-        assertEquals("viewer", claims.get("permission", String.class));
+        assertNull(claims.get("permission"));
     }
 
     @Test
