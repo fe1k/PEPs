@@ -16,36 +16,30 @@
        http://www.springframework.org/schema/data/jpa http://www.springframework.org/schema/data/jpa/spring-jpa.xsd
        http://www.springframework.org/schema/security http://www.springframework.org/schema/security/spring-security.xsd">
 
-    <!--bean id="propertyConfigurer"
-    class="org.springframework.beans.factory.config.PropertyPlaceholderConfigurer"
-    p:location="/WEB-INF/jdbc.properties" />
-
-<bean id="dataSource"
-    class="org.springframework.jdbc.datasource.DriverManagerDataSource"
-    p:driverClassName="${jdbc.driverClassName}"
-    p:url="${jdbc.url}"
-    p:username="${jdbc.username}"
-    p:password="${jdbc.password}" /-->
-
-    <!-- ADD PERSISTENCE SUPPORT HERE (jpa, hibernate, etc) -->
+    <!-- Read environment variables (${DB_HOST}, ${DB_PASSWORD}, etc.) -->
     <context:property-placeholder />
-    <tx:annotation-driven transaction-manager="transactionManager" />
-    <mvc:annotation-driven/>
-    <context:component-scan base-package="peps.peps_back.controllers,peps.peps_back.services,peps.peps_back.config,peps.peps_back.workers" />
 
-    <!-- DataSource definition using environment variables -->
+    <!-- Enable @Transactional support -->
+    <tx:annotation-driven transaction-manager="transactionManager" />
+
+    <!-- Scan core backend packages (controllers and exception handlers are scanned in dispatcher-servlet.xml) -->
+    <context:component-scan base-package="peps.peps_back.services,peps.peps_back.config,peps.peps_back.workers,peps.peps_back.security" />
+
+    <!-- DataSource definition using environment variables (stringtype=unspecified enables PostgreSQL JSONB) -->
     <bean id="dataSource" class="org.springframework.jdbc.datasource.DriverManagerDataSource">
         <property name="driverClassName" value="org.postgresql.Driver" />
-        <property name="url" value="jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:peps_db}?currentSchema=peps" />
+        <property name="url" value="jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:peps_db}?currentSchema=peps&amp;stringtype=unspecified" />
         <property name="username" value="${DB_USER:peps_admin}" />
         <property name="password" value="${DB_PASSWORD}" />
     </bean>
 
+    <!-- Spring Data JPA repositories -->
     <jpa:repositories base-package="peps.peps_back.repositories"
-                        entity-manager-factory-ref="entityManagerFactoryBean" />
+                      entity-manager-factory-ref="entityManagerFactoryBean" />
 
+    <!-- EclipseLink JPA EntityManagerFactory -->
     <bean id="entityManagerFactoryBean"
-        class="org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean">
+          class="org.springframework.orm.jpa.LocalContainerEntityManagerFactoryBean">
         <property name="dataSource" ref="dataSource" />
         <property name="persistenceUnitName" value="peps.peps_back.0PU"/>
         <property name="jpaVendorAdapter">
@@ -53,8 +47,12 @@
         </property>
     </bean>
 
+    <!-- JPA Transaction Manager -->
     <bean id="transactionManager" class="org.springframework.orm.jpa.JpaTransactionManager">
-    <property name="entityManagerFactory" ref="entityManagerFactoryBean" />
+        <property name="entityManagerFactory" ref="entityManagerFactoryBean" />
     </bean>
+
+    <!-- BCrypt password encoder bean for UserService -->
+    <bean id="passwordEncoder" class="org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder" />
 
 </beans>
