@@ -1,6 +1,7 @@
 package peps.peps_back.services;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import org.slf4j.Logger;
@@ -22,9 +23,10 @@ import peps.peps_back.security.JwtUtil;
  * and species-level access resolution within the PEP'S platform.
  *
  * @author Franco Valdebenito
- * @version 1.0
+ * @version 2.0
  */
 @Service
+@Transactional
 public class UserService {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(UserService.class);
@@ -38,6 +40,7 @@ public class UserService {
             ROLE_SOIGNEUR,
             ROLE_CHERCHEUR
     );
+    private static final int MIN_PASSWORD_LENGTH = 6;
 
     private final UserRepository userRepository;
     private final SpeciesRepository speciesRepository;
@@ -47,7 +50,7 @@ public class UserService {
      * Constructs a {@code UserService} using BCrypt password hashing.
      *
      * @param userRepository    repository for {@link User} persistence
-     * @param speciesRepository repository for {@link Species} persistence
+     * @param speciesRepository repository for {@link Species} lookup
      */
     @Autowired
     public UserService(UserRepository userRepository, SpeciesRepository speciesRepository) {
@@ -59,7 +62,7 @@ public class UserService {
      * in unit tests.
      *
      * @param userRepository    repository for {@link User} persistence
-     * @param speciesRepository repository for {@link Species} persistence
+     * @param speciesRepository repository for {@link Species} lookup
      * @param passwordEncoder   password encoder used for BCrypt verification and hashing
      */
     UserService(
@@ -72,65 +75,55 @@ public class UserService {
     }
 
     /**
-     * Authenticates a user with raw credentials and generates a signed JWT token.
+     * Authenticates a user with login and raw password, returning a signed JWT token.
      *
-     * @param login    the unique username
-     * @param password the raw plain-text password
-     * @return a signed JWT token string
-     * @throws IllegalArgumentException if {@code login} or {@code password} is null or blank
-     * @throws BadCredentialsException  if the user does not exist, is inactive, or the password does not match
+     * @param login    user login handle
+     * @param password plaintext password
+     * @return signed JWT string
+     * @throws IllegalArgumentException if login or password is null or blank
+     * @throws BadCredentialsException  if the user does not exist, is inactive, or password mismatches
      */
     @Transactional(readOnly = true)
     public String authenticate(String login, String password) {
         if (login == null || login.isBlank()) {
-            throw new IllegalArgumentException("Login must not be null or blank");
+            throw new IllegalArgumentException("Login must not be null or blank.");
         }
         if (password == null || password.isBlank()) {
-            throw new IllegalArgumentException("Password must not be null or blank");
+            throw new IllegalArgumentException("Password must not be null or blank.");
         }
 
         String normalizedLogin = login.trim();
         User user = userRepository.findByLogin(normalizedLogin)
-                .orElseThrow(() -> new BadCredentialsException("Invalid credentials or inactive user account"));
+                .orElseThrow(() -> {
+                    LOGGER.warn("Authentication failed: unknown login '{}'", normalizedLogin);
+                    return new BadCredentialsException("Invalid login or password.");
+                });
 
         if (!Boolean.TRUE.equals(user.getIsActive())) {
-            LOGGER.warn("Authentication rejected for disabled account '{}'", normalizedLogin);
-            throw new BadCredentialsException("Invalid credentials or inactive user account");
+            LOGGER.warn("Authentication failed: inactive account '{}'", normalizedLogin);
+            throw new BadCredentialsException("User account is disabled.");
         }
 
         if (!passwordEncoder.matches(password, user.getPasswordHash())) {
-            LOGGER.warn("Authentication failed due to password mismatch for user '{}'", normalizedLogin);
-            throw new BadCredentialsException("Invalid credentials or inactive user account");
+            LOGGER.warn("Authentication failed: invalid password for '{}'", normalizedLogin);
+            throw new BadCredentialsException("Invalid login or password.");
         }
 
-        long userId = user.getUserId() != null ? user.getUserId() : 0L;
-        String token = JwtUtil.generateToken(userId, user.getLogin(), user.getRole());
-
-        LOGGER.info("User '{}' authenticated successfully with role '{}'", user.getLogin(), user.getRole());
-        return token;
+        LOGGER.info("User '{}' authenticated successfully with role {}", normalizedLogin, user.getRole());
+        return JwtUtil.generateToken(user.getUserId(), user.getLogin(), user.getRole());
     }
 
     /**
-     * Retrieves all registered users in the system.
+     * Retrieves a user entity by its unique login handle.
      *
-     * @return a list of all {@link User} entities
-     */
-    @Transactional(readOnly = true)
-    public List<User> getAllUsers() {
-        return userRepository.findAll();
-    }
-
-    /**
-     * Retrieves a registered user by their unique login username.
-     *
-     * @param login the unique username
-     * @return the matching {@link User} entity
-     * @throws IllegalArgumentException if {@code login} is null/blank or no matching user exists
+     * @param login user login handle
+     * @return matching {@link User} entity
+     * @throws IllegalArgumentException if login is blank or user does not exist
      */
     @Transactional(readOnly = true)
     public User getUserByLogin(String login) {
         if (login == null || login.isBlank()) {
-            throw new IllegalArgumentException("Login must not be null or blank");
+            throw new IllegalArgumentException("Login must not be null or blank.");
         }
         String normalizedLogin = login.trim();
         return userRepository.findByLogin(normalizedLogin)
@@ -138,75 +131,212 @@ public class UserService {
     }
 
     /**
-     * Creates and persists a new user account with a BCrypt-hashed password.
+     * Retrieves a user entity by its unique primary key.
      *
-     * @param user the {@link User} entity to register; {@code passwordHash} may hold the raw password
-     * @return the persisted {@link User} entity
-     * @throws IllegalArgumentException if required fields are invalid, the role is unsupported,
-     *                                  or the login already exists
+     * @param userId unique user identifier
+     * @return matching {@link User} entity
+     * @throws IllegalArgumentException if {@code userId} is invalid or user does not exist
      */
-    @Transactional
-    public User createUser(User user) {
-        if (user == null) {
-            throw new IllegalArgumentException("User must not be null");
+    @Transactional(readOnly = true)
+    public User getUserById(Integer userId) {
+        if (userId == null || userId <= 0) {
+            throw new IllegalArgumentException("User ID must be a positive integer.");
         }
-        if (user.getLogin() == null || user.getLogin().isBlank()) {
-            throw new IllegalArgumentException("User login must not be null or blank");
-        }
-        if (user.getPasswordHash() == null || user.getPasswordHash().isBlank()) {
-            throw new IllegalArgumentException("User password must not be null or blank");
-        }
-        if (user.getRole() == null || !ALLOWED_ROLES.contains(user.getRole())) {
-            throw new IllegalArgumentException("Unsupported user role: " + user.getRole());
-        }
-
-        String normalizedLogin = user.getLogin().trim();
-        if (userRepository.existsByLogin(normalizedLogin)) {
-            throw new IllegalArgumentException("Login already exists: " + normalizedLogin);
-        }
-
-        user.setLogin(normalizedLogin);
-        if (!isBcryptHash(user.getPasswordHash())) {
-            user.setPasswordHash(passwordEncoder.encode(user.getPasswordHash()));
-        }
-        if (user.getIsActive() == null) {
-            user.setIsActive(true);
-        }
-
-        User savedUser = userRepository.save(user);
-        LOGGER.info("Created new user '{}' with role '{}'", savedUser.getLogin(), savedUser.getRole());
-        return savedUser;
+        return userRepository.findById(userId)
+                .orElseThrow(() -> new IllegalArgumentException("User not found with ID: " + userId));
     }
 
     /**
-     * Resolves the list of animal species accessible to a given user.
-     * Administrators receive global access to all species, whereas caretakers and
-     * researchers receive only their assigned species.
+     * Retrieves all registered user accounts.
      *
-     * @param userId the primary identifier of the user
-     * @return a list of authorized {@link Species} entities
-     * @throws IllegalArgumentException if {@code userId} is null or no matching user exists
+     * @return list of all {@link User} entities
+     */
+    @Transactional(readOnly = true)
+    public List<User> getAllUsers() {
+        return userRepository.findAll();
+    }
+
+    /**
+     * Creates and persists a new user account without modifying species assignments.
+     *
+     * @param newUser user entity carrying login, raw or pre-hashed password, and role
+     * @return persisted {@link User} entity
+     */
+    public User createUser(User newUser) {
+        return createUser(newUser, null);
+    }
+
+    /**
+     * Creates and persists a new user account with optional supervised species assignments.
+     *
+     * @param newUser    user entity carrying login, raw or pre-hashed password, and role
+     * @param speciesIds optional list of species IDs to assign to the user
+     * @return persisted {@link User} entity
+     * @throws IllegalArgumentException if validation fails or login is already taken
+     */
+    public User createUser(User newUser, List<Integer> speciesIds) {
+        if (newUser == null) {
+            throw new IllegalArgumentException("User payload must not be null.");
+        }
+        if (newUser.getLogin() == null || newUser.getLogin().isBlank()) {
+            throw new IllegalArgumentException("User login must not be null or blank.");
+        }
+        if (newUser.getPasswordHash() == null || newUser.getPasswordHash().isBlank()) {
+            throw new IllegalArgumentException("User password must not be null or blank.");
+        }
+        validateRole(newUser.getRole());
+
+        String normalizedLogin = newUser.getLogin().trim();
+        if (userRepository.existsByLogin(normalizedLogin)) {
+            throw new IllegalArgumentException("Login '" + normalizedLogin + "' is already in use.");
+        }
+
+        newUser.setLogin(normalizedLogin);
+        newUser.setRole(newUser.getRole().trim());
+
+        String rawOrHashed = newUser.getPasswordHash();
+        if (!isBcryptHash(rawOrHashed)) {
+            newUser.setPasswordHash(passwordEncoder.encode(rawOrHashed));
+        }
+
+        if (newUser.getIsActive() == null) {
+            newUser.setIsActive(true);
+        }
+
+        if (speciesIds != null) {
+            newUser.setSupervisedSpecies(resolveSpeciesSet(speciesIds));
+        }
+
+        User saved = userRepository.save(newUser);
+        LOGGER.info("Created new user '{}' with role {}", saved.getLogin(), saved.getRole());
+        return saved;
+    }
+
+    /**
+     * Updates mutable attributes of an existing user account.
+     *
+     * @param userId     target user identifier
+     * @param login      new login handle (ignored if {@code null})
+     * @param role       new RBAC role (ignored if {@code null})
+     * @param isActive   new active status flag (ignored if {@code null})
+     * @param speciesIds new supervised species IDs (ignored if {@code null})
+     * @return updated {@link User} entity
+     */
+    public User updateUser(
+            Integer userId,
+            String login,
+            String role,
+            Boolean isActive,
+            List<Integer> speciesIds) {
+        User existing = getUserById(userId);
+
+        if (login != null) {
+            if (login.isBlank()) {
+                throw new IllegalArgumentException("User login must not be blank.");
+            }
+            String normalizedLogin = login.trim();
+            if (!normalizedLogin.equals(existing.getLogin()) && userRepository.existsByLogin(normalizedLogin)) {
+                throw new IllegalArgumentException("Login '" + normalizedLogin + "' is already in use.");
+            }
+            existing.setLogin(normalizedLogin);
+        }
+
+        if (role != null) {
+            validateRole(role);
+            existing.setRole(role.trim());
+        }
+
+        if (isActive != null) {
+            existing.setIsActive(isActive);
+        }
+
+        if (speciesIds != null) {
+            existing.setSupervisedSpecies(resolveSpeciesSet(speciesIds));
+        }
+
+        User updated = userRepository.save(existing);
+        LOGGER.info("Updated user ID {} ('{}')", updated.getUserId(), updated.getLogin());
+        return updated;
+    }
+
+    /**
+     * Replaces the supervised species assignments for a given user.
+     *
+     * @param userId     target user identifier
+     * @param speciesIds list of species IDs to assign (empty or {@code null} clears assignments)
+     * @return updated {@link User} entity
+     */
+    public User updateUserSpecies(Integer userId, List<Integer> speciesIds) {
+        User existing = getUserById(userId);
+        Set<Species> resolved = (speciesIds == null) ? new HashSet<>() : resolveSpeciesSet(speciesIds);
+        existing.setSupervisedSpecies(resolved);
+
+        User updated = userRepository.save(existing);
+        LOGGER.info("Updated supervised species for user ID {} ({} species assigned)",
+                updated.getUserId(), resolved.size());
+        return updated;
+    }
+
+    /**
+     * Updates the password of an existing user account after BCrypt hashing.
+     *
+     * @param userId      target user identifier
+     * @param newPassword new plaintext password
+     * @throws IllegalArgumentException if the user does not exist or password fails validation
+     */
+    public void changePassword(Integer userId, String newPassword) {
+        User existing = getUserById(userId);
+        if (newPassword == null || newPassword.isBlank()) {
+            throw new IllegalArgumentException("New password must not be null or blank.");
+        }
+        if (newPassword.trim().length() < MIN_PASSWORD_LENGTH) {
+            throw new IllegalArgumentException(
+                    "New password must be at least " + MIN_PASSWORD_LENGTH + " characters long.");
+        }
+
+        existing.setPasswordHash(passwordEncoder.encode(newPassword));
+        userRepository.save(existing);
+        LOGGER.info("Password updated for user ID {} ('{}')", existing.getUserId(), existing.getLogin());
+    }
+
+    /**
+     * Returns the list of species accessible to the specified user.
+     * {@code ROLE_ADMIN} has global access to all species; caretakers and researchers
+     * are restricted to their {@code supervisedSpecies}.
+     *
+     * @param userId unique user identifier
+     * @return authorized list of {@link Species}
      */
     @Transactional(readOnly = true)
     public List<Species> getUserSpecies(Integer userId) {
-        if (userId == null) {
-            throw new IllegalArgumentException("User ID must not be null");
-        }
-
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> new IllegalArgumentException("User not found with ID: " + userId));
-
+        User user = getUserById(userId);
         if (ROLE_ADMIN.equals(user.getRole())) {
             return speciesRepository.findAll();
         }
-
         return new ArrayList<>(user.getSupervisedSpecies());
     }
 
-    /**
-     * Checks whether a string already follows the standard BCrypt modular crypt format.
-     */
+    private void validateRole(String role) {
+        if (role == null || !ALLOWED_ROLES.contains(role.trim())) {
+            throw new IllegalArgumentException(
+                    "Invalid role '" + role + "'. Allowed roles: " + ALLOWED_ROLES);
+        }
+    }
+
     private boolean isBcryptHash(String value) {
         return value.startsWith("$2a$") || value.startsWith("$2b$") || value.startsWith("$2y$");
+    }
+
+    private Set<Species> resolveSpeciesSet(List<Integer> speciesIds) {
+        Set<Species> speciesSet = new HashSet<>();
+        for (Integer speciesId : speciesIds) {
+            if (speciesId == null || speciesId <= 0) {
+                throw new IllegalArgumentException("Species ID must be a positive integer.");
+            }
+            Species species = speciesRepository.findById(speciesId)
+                    .orElseThrow(() -> new IllegalArgumentException("Species not found with ID: " + speciesId));
+            speciesSet.add(species);
+        }
+        return speciesSet;
     }
 }

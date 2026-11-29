@@ -261,4 +261,161 @@ class UserServiceTest {
         assertEquals("Macaws", result.get(0).getName());
         verify(speciesRepository, never()).findAll();
     }
+
+    @Test
+    void getUserByLogin_WithNullBlankOrUnknownLogin_ShouldThrowIllegalArgumentException() {
+        assertThrows(IllegalArgumentException.class, () -> userService.getUserByLogin(null));
+        assertThrows(IllegalArgumentException.class, () -> userService.getUserByLogin("   "));
+
+        when(userRepository.findByLogin("ghost")).thenReturn(Optional.empty());
+        assertThrows(IllegalArgumentException.class, () -> userService.getUserByLogin("ghost"));
+    }
+
+    @Test
+    void getUserByLogin_WithValidLogin_ShouldTrimAndReturnUser() {
+        User user = new User("franco.admin", "hash", UserService.ROLE_ADMIN);
+        when(userRepository.findByLogin("franco.admin")).thenReturn(Optional.of(user));
+
+        User result = userService.getUserByLogin("  franco.admin  ");
+
+        assertSame(user, result);
+    }
+
+    @Test
+    void getUserById_WithInvalidOrUnknownId_ShouldThrowIllegalArgumentException() {
+        assertThrows(IllegalArgumentException.class, () -> userService.getUserById(null));
+        assertThrows(IllegalArgumentException.class, () -> userService.getUserById(0));
+        assertThrows(IllegalArgumentException.class, () -> userService.getUserById(-3));
+
+        when(userRepository.findById(99)).thenReturn(Optional.empty());
+        assertThrows(IllegalArgumentException.class, () -> userService.getUserById(99));
+    }
+
+    @Test
+    void getUserById_WithValidId_ShouldReturnMatchingUser() {
+        User user = new User("soigneur_ara", "hash", UserService.ROLE_SOIGNEUR);
+        user.setUserId(2);
+        when(userRepository.findById(2)).thenReturn(Optional.of(user));
+
+        assertSame(user, userService.getUserById(2));
+    }
+
+    @Test
+    void createUser_WithSpeciesIds_ShouldResolveAndAssignSupervisedSpecies() {
+        Species macaws = new Species("Macaws", "Aras");
+        macaws.setSpeciesId(1);
+        Species dolphins = new Species("Dolphins", "Dauphins");
+        dolphins.setSpeciesId(3);
+
+        User newUser = new User("keeper_multi", "plainPass123", UserService.ROLE_SOIGNEUR);
+        when(userRepository.existsByLogin("keeper_multi")).thenReturn(false);
+        when(speciesRepository.findById(1)).thenReturn(Optional.of(macaws));
+        when(speciesRepository.findById(3)).thenReturn(Optional.of(dolphins));
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        User saved = userService.createUser(newUser, List.of(1, 3));
+
+        assertEquals(2, saved.getSupervisedSpecies().size());
+        assertTrue(saved.getSupervisedSpecies().contains(macaws));
+        assertTrue(saved.getSupervisedSpecies().contains(dolphins));
+    }
+
+    @Test
+    void createUser_WithInvalidOrUnknownSpeciesId_ShouldThrowAndNotSave() {
+        User newUser = new User("keeper_err", "plainPass123", UserService.ROLE_SOIGNEUR);
+        when(userRepository.existsByLogin("keeper_err")).thenReturn(false);
+
+        assertThrows(IllegalArgumentException.class, () -> userService.createUser(newUser, List.of(0)));
+
+        when(speciesRepository.findById(99)).thenReturn(Optional.empty());
+        assertThrows(IllegalArgumentException.class, () -> userService.createUser(newUser, List.of(99)));
+
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void updateUser_WithValidFields_ShouldUpdateProfileRoleStatusAndSpecies() {
+        Species macaws = new Species("Macaws", "Aras");
+        macaws.setSpeciesId(1);
+
+        User existing = new User("old_login", "hash", UserService.ROLE_SOIGNEUR);
+        existing.setUserId(2);
+        existing.setIsActive(true);
+
+        when(userRepository.findById(2)).thenReturn(Optional.of(existing));
+        when(userRepository.existsByLogin("new_login")).thenReturn(false);
+        when(speciesRepository.findById(1)).thenReturn(Optional.of(macaws));
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        User updated = userService.updateUser(
+                2, "  new_login  ", UserService.ROLE_CHERCHEUR, false, List.of(1));
+
+        assertEquals("new_login", updated.getLogin());
+        assertEquals(UserService.ROLE_CHERCHEUR, updated.getRole());
+        assertFalse(updated.getIsActive());
+        assertEquals(1, updated.getSupervisedSpecies().size());
+        assertTrue(updated.getSupervisedSpecies().contains(macaws));
+    }
+
+    @Test
+    void updateUser_WithNullOptionalFieldsAndValidationErrors_ShouldBehaveSafely() {
+        User existing = new User("soigneur1", "hash", UserService.ROLE_SOIGNEUR);
+        existing.setUserId(2);
+        existing.setIsActive(true);
+
+        when(userRepository.findById(2)).thenReturn(Optional.of(existing));
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        User unchanged = userService.updateUser(2, null, null, null, null);
+        assertEquals("soigneur1", unchanged.getLogin());
+        assertEquals(UserService.ROLE_SOIGNEUR, unchanged.getRole());
+        assertTrue(unchanged.getIsActive());
+
+        assertThrows(IllegalArgumentException.class,
+                () -> userService.updateUser(2, "   ", null, null, null));
+
+        when(userRepository.existsByLogin("admin")).thenReturn(true);
+        assertThrows(IllegalArgumentException.class,
+                () -> userService.updateUser(2, "admin", null, null, null));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> userService.updateUser(2, null, "ROLE_INVALID", null, null));
+    }
+
+    @Test
+    void updateUserSpecies_ShouldReplaceOrClearAssignedSpecies() {
+        Species saimiris = new Species("Saimiris", "Saïmiris");
+        saimiris.setSpeciesId(2);
+
+        User existing = new User("soigneur2", "hash", UserService.ROLE_SOIGNEUR);
+        existing.setUserId(3);
+
+        when(userRepository.findById(3)).thenReturn(Optional.of(existing));
+        when(speciesRepository.findById(2)).thenReturn(Optional.of(saimiris));
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        User assigned = userService.updateUserSpecies(3, List.of(2));
+        assertEquals(1, assigned.getSupervisedSpecies().size());
+        assertTrue(assigned.getSupervisedSpecies().contains(saimiris));
+
+        User cleared = userService.updateUserSpecies(3, null);
+        assertTrue(cleared.getSupervisedSpecies().isEmpty());
+    }
+
+    @Test
+    void changePassword_WithValidAndInvalidPasswords_ShouldHashOrReject() {
+        User existing = new User("soigneur1", "oldHash", UserService.ROLE_SOIGNEUR);
+        existing.setUserId(2);
+        when(userRepository.findById(2)).thenReturn(Optional.of(existing));
+
+        assertThrows(IllegalArgumentException.class, () -> userService.changePassword(2, null));
+        assertThrows(IllegalArgumentException.class, () -> userService.changePassword(2, "   "));
+        assertThrows(IllegalArgumentException.class, () -> userService.changePassword(2, "12345"));
+        verify(userRepository, never()).save(any());
+
+        userService.changePassword(2, "newSecurePass99");
+
+        assertTrue(passwordEncoder.matches("newSecurePass99", existing.getPasswordHash()));
+        verify(userRepository).save(existing);
+    }
 }
