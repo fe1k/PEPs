@@ -1,31 +1,25 @@
 <?xml version='1.0' encoding='UTF-8' ?>
 <beans xmlns="http://www.springframework.org/schema/beans"
        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-       xmlns:p="http://www.springframework.org/schema/p"
-       xmlns:aop="http://www.springframework.org/schema/aop"
        xmlns:tx="http://www.springframework.org/schema/tx"
        xmlns:context="http://www.springframework.org/schema/context"
-       xmlns:mvc="http://www.springframework.org/schema/mvc"
        xmlns:jpa="http://www.springframework.org/schema/data/jpa"
-       xmlns:security="http://www.springframework.org/schema/security"
        xsi:schemaLocation="http://www.springframework.org/schema/beans http://www.springframework.org/schema/beans/spring-beans-4.3.xsd
-       http://www.springframework.org/schema/aop http://www.springframework.org/schema/aop/spring-aop-4.3.xsd
        http://www.springframework.org/schema/tx http://www.springframework.org/schema/tx/spring-tx-4.3.xsd
        http://www.springframework.org/schema/context http://www.springframework.org/schema/context/spring-context-4.3.xsd
-       http://www.springframework.org/schema/mvc http://www.springframework.org/schema/mvc/spring-mvc-4.3.xsd
-       http://www.springframework.org/schema/data/jpa http://www.springframework.org/schema/data/jpa/spring-jpa.xsd
-       http://www.springframework.org/schema/security http://www.springframework.org/schema/security/spring-security.xsd">
+       http://www.springframework.org/schema/data/jpa http://www.springframework.org/schema/data/jpa/spring-jpa.xsd">
 
     <!-- Read environment variables (${DB_HOST}, ${DB_PASSWORD}, etc.) -->
     <context:property-placeholder />
 
     <!-- Enable @Transactional support -->
-    <tx:annotation-driven transaction-manager="transactionManager" />
+    <tx:annotation-driven />
 
     <!-- Scan core backend packages (controllers and exception handlers are scanned in dispatcher-servlet.xml) -->
     <context:component-scan base-package="peps.peps_back.services,peps.peps_back.config,peps.peps_back.workers,peps.peps_back.security" />
 
-    <!-- DataSource definition using environment variables (stringtype=unspecified enables PostgreSQL JSONB) -->
+    <!-- DataSource definition using environment variables (enables database JSONB support) -->
+    <!--suppress SpringPlaceholdersInspection -->
     <bean id="dataSource" class="org.springframework.jdbc.datasource.DriverManagerDataSource">
         <property name="driverClassName" value="org.postgresql.Driver" />
         <property name="url" value="jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:peps_db}?currentSchema=peps&amp;stringtype=unspecified" />
