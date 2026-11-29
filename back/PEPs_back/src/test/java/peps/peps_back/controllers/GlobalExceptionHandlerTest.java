@@ -69,8 +69,8 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
-    void handleInsufficientAuthentication_ShouldReturn401Unauthorized() {
-        ResponseEntity<ErrorDTO> response = exceptionHandler.handleInsufficientAuthentication(
+    void handleAuthenticationException_ShouldReturn401Unauthorized() {
+        ResponseEntity<ErrorDTO> response = exceptionHandler.handleAuthenticationException(
                 new InsufficientAuthenticationException("Invalid credentials."), request);
 
         assertEquals(HttpStatus.UNAUTHORIZED, response.getStatusCode());

@@ -6,7 +6,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
-import org.springframework.security.authentication.InsufficientAuthenticationException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -71,9 +71,9 @@ public class GlobalExceptionHandler {
     }
 
     // 401 unauthorized
-    @ExceptionHandler(InsufficientAuthenticationException.class)
-    public ResponseEntity<ErrorDTO> handleInsufficientAuthentication(
-            InsufficientAuthenticationException ex, HttpServletRequest request) {
+    @ExceptionHandler(AuthenticationException.class)
+    public ResponseEntity<ErrorDTO> handleAuthenticationException(
+            AuthenticationException ex, HttpServletRequest request) {
         LOGGER.warn("Authentication failure on [{} {}]: {}", request.getMethod(), request.getRequestURI(), ex.getMessage());
         return buildResponse(HttpStatus.UNAUTHORIZED, ex.getMessage(), request);
     }

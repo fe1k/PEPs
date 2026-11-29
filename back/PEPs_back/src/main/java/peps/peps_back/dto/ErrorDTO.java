@@ -3,7 +3,7 @@ package peps.peps_back.dto;
 import java.time.Instant;
 
 /**
- * Standardized JSON payload returned by {@code GlobalExceptionHandler} whenever
+ * Data Transfer Object standardized JSON payload returned by {@code GlobalExceptionHandler} whenever
  * an HTTP request fails due to validation, authentication, authorization or server errors.
  *
  * @author Franco Valdebenito

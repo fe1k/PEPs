@@ -121,6 +121,23 @@ public class UserService {
     }
 
     /**
+     * Retrieves a registered user by their unique login username.
+     *
+     * @param login the unique username
+     * @return the matching {@link User} entity
+     * @throws IllegalArgumentException if {@code login} is null/blank or no matching user exists
+     */
+    @Transactional(readOnly = true)
+    public User getUserByLogin(String login) {
+        if (login == null || login.isBlank()) {
+            throw new IllegalArgumentException("Login must not be null or blank");
+        }
+        String normalizedLogin = login.trim();
+        return userRepository.findByLogin(normalizedLogin)
+                .orElseThrow(() -> new IllegalArgumentException("User not found with login: " + normalizedLogin));
+    }
+
+    /**
      * Creates and persists a new user account with a BCrypt-hashed password.
      *
      * @param user the {@link User} entity to register; {@code passwordHash} may hold the raw password

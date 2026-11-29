@@ -1,176 +1,192 @@
-/**
- * @author BOUNOUA Ilyas, VAZEILLE Clément, Santiago Alexander RODRIGUEZ TRIANA
- * @description Authentication controller.
- *
- * POST /auth/login
- *   - Validates credentials (BCrypt)
- *   - Issues a JWT stored as an HttpOnly cookie (Secure; SameSite=Strict)
- *   - Returns {userId, login, role, permission} in the JSON body
- *
- * POST /auth/logout
- *   - Issues an immediately-expired JWT + Max-Age=0 cookie (double invalidation)
- *   - Any in-flight request carrying the old token is rejected by JwtFilter
- */
 package peps.peps_back.controllers;
 
+import io.jsonwebtoken.Claims;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.http.HttpStatus;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 import peps.peps_back.domain.User;
-import peps.peps_back.repositories.UserRepository;
+import peps.peps_back.dto.AuthRequest;
+import peps.peps_back.dto.AuthResponseDTO;
+import peps.peps_back.dto.SpeciesDTO;
 import peps.peps_back.security.JwtUtil;
+import peps.peps_back.security.SecurityContextHelper;
+import peps.peps_back.services.AuditService;
+import peps.peps_back.services.UserService;
 
+import javax.servlet.http.Cookie;
+import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
-import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
+/**
+ * REST controller handling user authentication, session cookie lifecycle (30-minute TTL),
+ * and active principal profile resolution ({@code GET /auth/me}).
+ *
+ * @author Franco Valdebenito
+ * @version 2.0
+ */
 @RestController
 @RequestMapping("/auth")
-@CrossOrigin(origins = { "http://localhost:4200", "http://localhost", "http://51.75.126.85" }, allowCredentials = "true")
 public class AuthController {
-    private static final Logger LOGGER = LoggerFactory.getLogger(AuthController.class);
-    private final UserRepository userRepository;
-    private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
-    public AuthController(UserRepository userRepository) {
-        this.userRepository = userRepository;
+    private static final Logger LOGGER = LoggerFactory.getLogger(AuthController.class);
+    private static final long SESSION_COOKIE_MAX_AGE_SECONDS = 30L * 60L; // 30 minutes
+
+    private final UserService userService;
+    private final AuditService auditService;
+    private final SecurityContextHelper securityHelper;
+
+    @Autowired
+    public AuthController(
+            UserService userService,
+            AuditService auditService,
+            SecurityContextHelper securityHelper) {
+        this.userService = userService;
+        this.auditService = auditService;
+        this.securityHelper = securityHelper;
     }
 
-    // -------------------------------------------------------------------------
-    // POST /auth/login
-    // -------------------------------------------------------------------------
-
+    /**
+     * Authenticates a user with login and password, issues an {@code HttpOnly} JWT session cookie
+     * valid for 30 minutes, logs the login event,and returns the user's profile and
+     * authorized species list.
+     *
+     * @param request  credentials payload ({@code login}, {@code password})
+     * @param response HTTP servlet response used to attach the {@code Set-Cookie} header
+     * @return {@code 200 OK} with {@link AuthResponseDTO}
+     */
     @PostMapping("/login")
-    public ResponseEntity<?> login(@RequestBody LoginRequest request,
-            HttpServletResponse servletResponse) {
+    public ResponseEntity<AuthResponseDTO> login(
+            @RequestBody(required = false) AuthRequest request,
+            HttpServletResponse response) {
 
-        User user = userRepository.findByLogin(request.getLogin()).orElse(null);
-        
-        if (user == null) {
-            LOGGER.error("Login failed: User '{}' not found in database.", request.getLogin());
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Utilisateur non trouvé"));
-        }
-        
-        if (!user.getEnabled()) {
-            LOGGER.error("Login failed: User '{}' is disabled.", request.getLogin());
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Compte désactivé"));
+        if (request == null) {
+            throw new IllegalArgumentException("Authentication request body must not be null.");
         }
 
-        if (!passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
-            LOGGER.error("Login failed: Password mismatch for user '{}'.", request.getLogin());
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Mot de passe incorrect"));
-        }
+        String token = userService.authenticate(request.getLogin(), request.getPassword());
+        User user = userService.getUserByLogin(request.getLogin());
+        List<SpeciesDTO> speciesDtos = resolveUserSpeciesDtos(user.getUserId());
 
-        LOGGER.info("Login successful for user '{}'. Generating token...", request.getLogin());
+        ResponseCookie jwtCookie = ResponseCookie.from(JwtUtil.COOKIE_NAME, token)
+                .httpOnly(true)
+                .path("/")
+                .sameSite("Strict")
+                .maxAge(SESSION_COOKIE_MAX_AGE_SECONDS)
+                .build();
+        response.addHeader(HttpHeaders.SET_COOKIE, jwtCookie.toString());
 
-        // Generate JWT and set it as an HttpOnly cookie
-        String token = JwtUtil.generateToken(
-                user.getIdUser(),
+        auditService.logAction(
+                user.getUserId(),
+                "LOGIN",
+                "User '" + user.getLogin() + "' authenticated successfully."
+        );
+
+        AuthResponseDTO body = new AuthResponseDTO(
+                true,
+                user.getUserId(),
                 user.getLogin(),
                 user.getRole(),
-                user.getPermission());
-        setJwtCookie(servletResponse, token, 8 * 60 * 60); // 8 hours
-
-        // Return user info (the token itself stays in the cookie, never in the body)
-        Map<String, Object> body = new HashMap<>();
-        body.put("message", "Authentification réussie");
-        body.put("userId", user.getIdUser());
-        body.put("login", user.getLogin());
-        body.put("role", user.getRole());
-        body.put("permission", user.getPermission());
-
+                speciesDtos,
+                "Authentication successful."
+        );
         return ResponseEntity.ok(body);
     }
 
-    // -------------------------------------------------------------------------
-    // POST /auth/logout
-    // -------------------------------------------------------------------------
-
+    /**
+     * Terminates the current user session by overwriting the {@code HttpOnly} JWT cookie
+     * with {@code Max-Age=0} and recording a logout audit entry if a valid session existed.
+     *
+     * @param request  HTTP servlet request
+     * @param response HTTP servlet response
+     * @return {@code 200 OK} confirmation message
+     */
     @PostMapping("/logout")
-    public ResponseEntity<?> logout(@CookieValue(name = JwtUtil.COOKIE_NAME, required = false) String token,
-            HttpServletResponse servletResponse) {
+    public ResponseEntity<Map<String, String>> logout(
+            HttpServletRequest request,
+            HttpServletResponse response) {
 
-        // Derive a login for the expired token (use "anonymous" if no valid cookie)
-        String login = "anonymous";
-        if (token != null) {
-            var claims = JwtUtil.validateToken(token);
-            if (claims != null) {
-                login = claims.getSubject();
-            }
-        }
+        recordLogoutIfSessionActive(request);
 
-        // Issue an immediately-expired JWT — actively invalidates any in-flight request
-        String expiredToken = JwtUtil.generateExpiredToken(login);
-        setJwtCookie(servletResponse, expiredToken, 0); // Max-Age=0 → browser deletes cookie
+        ResponseCookie expiredCookie = ResponseCookie.from(JwtUtil.COOKIE_NAME, "")
+                .httpOnly(true)
+                .path("/")
+                .sameSite("Strict")
+                .maxAge(0)
+                .build();
+        response.addHeader(HttpHeaders.SET_COOKIE, expiredCookie.toString());
 
-        return ResponseEntity.ok(Map.of("message", "Déconnexion réussie"));
+        return ResponseEntity.ok(Map.of("message", "Logged out successfully."));
     }
 
-    // -------------------------------------------------------------------------
-    // GET /auth/me
-    // -------------------------------------------------------------------------
-
+    /**
+     * Returns the currently authenticated user's identity, role, and authorized species.
+     *
+     * @param request HTTP servlet request populated by {@code JwtFilter}
+     * @return {@code 200 OK} with {@link AuthResponseDTO}
+     */
     @GetMapping("/me")
-    public ResponseEntity<?> getCurrentUser(@CookieValue(name = JwtUtil.COOKIE_NAME, required = false) String token) {
-        if (token == null) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Non authentifié"));
+    public ResponseEntity<AuthResponseDTO> getCurrentUser(HttpServletRequest request) {
+        String login = securityHelper.getCurrentLogin(request);
+        User user = userService.getUserByLogin(login);
+
+        if (!Boolean.TRUE.equals(user.getIsActive())) {
+            throw new BadCredentialsException("User account is disabled.");
         }
 
-        var claims = JwtUtil.validateToken(token);
-        if (claims == null) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Session expirée ou invalide"));
-        }
+        List<SpeciesDTO> speciesDtos = resolveUserSpeciesDtos(user.getUserId());
 
-        Map<String, Object> body = new HashMap<>();
-        body.put("userId", claims.get("userId"));
-        body.put("login", claims.getSubject());
-        body.put("role", claims.get("role"));
-        body.put("permission", claims.get("permission"));
-
+        AuthResponseDTO body = new AuthResponseDTO(
+                true,
+                user.getUserId(),
+                user.getLogin(),
+                user.getRole(),
+                speciesDtos,
+                "Active session."
+        );
         return ResponseEntity.ok(body);
     }
 
-    // -------------------------------------------------------------------------
-    // Cookie helper
-    // -------------------------------------------------------------------------
-
-    private void setJwtCookie(HttpServletResponse response, String token, int maxAgeSeconds) {
-        // Manual Set-Cookie header — Java Servlet Cookie API does not support SameSite
-        String cookieHeader = JwtUtil.COOKIE_NAME + "=" + token
-                + "; Path=/"
-                + "; HttpOnly"
-                + "; SameSite=Strict"
-                + "; Max-Age=" + maxAgeSeconds;
-        // Uncomment in production (HTTPS):
-        // + "; Secure"
-        response.addHeader("Set-Cookie", cookieHeader);
+    private List<SpeciesDTO> resolveUserSpeciesDtos(Integer userId) {
+        return userService.getUserSpecies(userId).stream()
+                .map(SpeciesDTO::fromEntity)
+                .collect(Collectors.toList());
     }
 
-    // -------------------------------------------------------------------------
-    // DTO interne
-    // -------------------------------------------------------------------------
-
-    public static class LoginRequest {
-        private String login;
-        private String password;
-
-        public String getLogin() {
-            return login;
-        }
-
-        public void setLogin(String login) {
-            this.login = login;
-        }
-
-        public String getPassword() {
-            return password;
-        }
-
-        public void setPassword(String pwd) {
-            this.password = pwd;
+    private void recordLogoutIfSessionActive(HttpServletRequest request) {
+        try {
+            Object rawUserId = request.getAttribute("userId");
+            if (rawUserId instanceof Number number) {
+                auditService.logAction(number.intValue(), "LOGOUT", "User logged out.");
+                return;
+            }
+            Cookie[] cookies = request.getCookies();
+            if (cookies == null) {
+                return;
+            }
+            for (Cookie cookie : cookies) {
+                if (JwtUtil.COOKIE_NAME.equals(cookie.getName())) {
+                    Claims claims = JwtUtil.validateToken(cookie.getValue());
+                    if (claims != null && claims.get("userId", Long.class) != null) {
+                        Integer userId = claims.get("userId", Long.class).intValue();
+                        auditService.logAction(userId, "LOGOUT", "User logged out.");
+                    }
+                    break;
+                }
+            }
+        } catch (Exception ex) {
+            LOGGER.debug("Skipping logout audit log: {}", ex.getMessage());
         }
     }
 }
