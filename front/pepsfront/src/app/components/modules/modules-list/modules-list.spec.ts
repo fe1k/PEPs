@@ -1,121 +1,71 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
+import { Router } from '@angular/router';
+import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { ModulesList } from './modules-list';
 import { ApiService } from '../../../services/api';
 import { AuthService } from '../../../services/auth';
-import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { Module } from '../../../models/interfaces';
-import { Router } from '@angular/router';
+import { createAuthMock } from '../../../testing/auth-mock';
 
-class MockApiService {
-  getModules(role?: string) {
-    const modules: Module[] = [
-      { id: 1, name: 'Module 1', location: 'Location 1', status: 'Actif', ip: '1.1.1.1', config: { volume: 50, mode: 'Manuel', actif: true, son: true } },
-      { id: 2, name: 'Module 2', location: 'Location 2', status: 'Inactif', ip: '2.2.2.2', config: { volume: 50, mode: 'Manuel', actif: true, son: true } },
-    ];
-    return of(modules);
-  }
-  getRoles() {
-    return of(['dauphin', 'aras']);
-  }
-}
+const MODULE: Module = {
+  moduleId: 5, name: 'Module Ara 1', ipAddress: '192.168.1.10', status: 'ONLINE',
+  batteryLevel: 80, volume: 50, currentMode: 'RANDOM', isActive: true, lastSeenAt: null,
+  speciesId: 1, speciesName: 'Macaws', playlistId: 2, playlistName: 'Playlist Aras',
+};
 
-describe('ModulesList as a regular user', () => {
+describe('ModulesList', () => {
   let component: ModulesList;
   let fixture: ComponentFixture<ModulesList>;
-  let apiService: ApiService;
-  let router: Router;
+  let api: jasmine.SpyObj<ApiService>;
+  let router: jasmine.SpyObj<Router>;
 
   beforeEach(async () => {
+    api = jasmine.createSpyObj<ApiService>('ApiService', ['getModules']);
+    api.getModules.and.returnValue(of([MODULE]));
+    router = jasmine.createSpyObj<Router>('Router', ['navigate']);
+
     await TestBed.configureTestingModule({
       imports: [ModulesList],
       providers: [
-        { provide: ApiService, useClass: MockApiService },
-        { provide: AuthService, useValue: { isAdmin: () => false, canEdit: () => false } },
+        { provide: ApiService, useValue: api },
+        { provide: AuthService, useValue: createAuthMock() },
+        { provide: Router, useValue: router },
         provideNoopAnimations(),
       ],
     }).compileComponents();
 
     fixture = TestBed.createComponent(ModulesList);
     component = fixture.componentInstance;
-    apiService = TestBed.inject(ApiService);
-    router = TestBed.inject(Router);
-    // Jasmine spy for router navigation
-    spyOn(router, 'navigate').and.returnValue(Promise.resolve(true));
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
+  it('should load modules for all visible species', () => {
+    expect(api.getModules).toHaveBeenCalledWith(null);
+    expect(component.modules().length).toBe(1);
   });
 
-  it('should load modules on init', () => {
-    spyOn(apiService, 'getModules').and.callThrough();
-    component.ngOnInit();
-    expect(apiService.getModules).toHaveBeenCalled();
-    expect(component.modules().length).toBe(2);
+  it('should render the new module fields', () => {
+    const text = fixture.nativeElement.textContent;
+    expect(text).toContain('Module Ara 1');
+    expect(text).toContain('Macaws');
+    expect(text).toContain('En ligne');
+    expect(text).toContain('80%');
+    expect(text).toContain('Aléatoire');
+    expect(text).toContain('Playlist Aras');
   });
 
-  it('should not load roles on init', () => {
-    spyOn(apiService, 'getRoles').and.callThrough();
-    component.ngOnInit();
-    expect(apiService.getRoles).not.toHaveBeenCalled();
+  it('should reload when the species filter changes', () => {
+    component.onSpeciesChange(3);
+    expect(api.getModules).toHaveBeenCalledWith(3);
   });
 
-  it('should navigate on module click', () => {
-    const module = component.modules()[0];
-    component.onModuleClick(module);
-    expect(router.navigate).toHaveBeenCalledWith(['/modules', module.id]);
+  it('should navigate to the module detail', () => {
+    component.onModuleClick(MODULE);
+    expect(router.navigate).toHaveBeenCalledWith(['/modules', 5]);
   });
-});
 
-describe('ModulesList as an admin', () => {
-    let component: ModulesList;
-    let fixture: ComponentFixture<ModulesList>;
-    let apiService: ApiService;
-    let router: Router;
-
-    beforeEach(async () => {
-        await TestBed.configureTestingModule({
-        imports: [ModulesList],
-        providers: [
-            { provide: ApiService, useClass: MockApiService },
-            { provide: AuthService, useValue: { isAdmin: () => true, canEdit: () => true } },
-            provideNoopAnimations(),
-        ],
-        }).compileComponents();
-
-        fixture = TestBed.createComponent(ModulesList);
-        component = fixture.componentInstance;
-        apiService = TestBed.inject(ApiService);
-        router = TestBed.inject(Router);
-        // Jasmine spy for router navigation
-        spyOn(router, 'navigate').and.returnValue(Promise.resolve(true));
-        fixture.detectChanges();
-    });
-
-    it('should load roles on init', () => {
-        spyOn(apiService, 'getRoles').and.callThrough();
-        component.ngOnInit();
-        expect(apiService.getRoles).toHaveBeenCalled();
-        expect(component.profiles.length).toBe(3);
-    });
-
-    it('should reload data on profile change', () => {
-        spyOn(component, 'loadData').and.callThrough();
-        component.onProfileChange('aras');
-        expect(component.selectedRole).toBe('aras');
-        expect(component.loadData).toHaveBeenCalled();
-    });
-
-    it('should navigate on add click', () => {
-        component.onAddClick();
-        expect(router.navigate).toHaveBeenCalledWith(['/modules/new'], {});
-    });
-
-    it('should navigate on add click with role', () => {
-        component.selectedRole = 'aras';
-        component.onAddClick();
-        expect(router.navigate).toHaveBeenCalledWith(['/modules/new'], { queryParams: { role: 'aras' } });
-    });
+  it('should no longer offer module creation', () => {
+    expect(fixture.nativeElement.textContent).not.toContain('Ajouter un module');
+  });
 });

@@ -1,60 +1,54 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
+import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { Dashboard } from './dashboard';
 import { ApiService } from '../../services/api';
 import { AuthService } from '../../services/auth';
-import { provideNoopAnimations } from '@angular/platform-browser/animations';
+import { createAuthMock } from '../../testing/auth-mock';
 
-class MockApiService {
-  getDashboardStats() {
-    return of({ totalInteractions: 100, activeModules: 10, lastInteraction: '2024-01-01' });
-  }
-  getDailyStats() {
-    return of([{ time: '2024-01-01', count: 10 }]);
-  }
-  getRoles() {
-    return of(['dauphin', 'aras']);
-  }
-}
-
-describe('Dashboard as a regular user', () => {
+describe('Dashboard', () => {
   let component: Dashboard;
   let fixture: ComponentFixture<Dashboard>;
-  let apiService: ApiService;
+  let api: jasmine.SpyObj<ApiService>;
 
   beforeEach(async () => {
+    api = jasmine.createSpyObj<ApiService>('ApiService', ['getDashboardStats', 'getDailyStats']);
+    api.getDashboardStats.and.returnValue(of({ totalInteractions: 100, activeModules: 10, lastInteraction: '2026-11-30' }));
+    api.getDailyStats.and.returnValue(of([{ time: '8h', count: 10 }]));
+
     await TestBed.configureTestingModule({
       imports: [Dashboard],
       providers: [
-        { provide: ApiService, useClass: MockApiService },
-        { provide: AuthService, useValue: { isAdmin: () => false } },
+        { provide: ApiService, useValue: api },
+        { provide: AuthService, useValue: createAuthMock() },
         provideNoopAnimations(),
       ],
     }).compileComponents();
 
     fixture = TestBed.createComponent(Dashboard);
     component = fixture.componentInstance;
-    apiService = TestBed.inject(ApiService);
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
-  it('should load data on init', () => {
-    spyOn(apiService, 'getDashboardStats').and.callThrough();
-    spyOn(apiService, 'getDailyStats').and.callThrough();
-    component.ngOnInit();
-    expect(apiService.getDashboardStats).toHaveBeenCalled();
-    expect(apiService.getDailyStats).toHaveBeenCalled();
+  it('should load stats for all visible species on init', () => {
+    expect(api.getDashboardStats).toHaveBeenCalledWith(null, jasmine.any(String), jasmine.any(String));
     expect(component.stats().totalInteractions).toBe(100);
   });
 
-  it('should not load roles on init', () => {
-    spyOn(apiService, 'getRoles').and.callThrough();
-    component.ngOnInit();
-    expect(apiService.getRoles).not.toHaveBeenCalled();
+  it('should send ISO LocalDateTime boundaries', () => {
+    const [, start, end] = api.getDashboardStats.calls.mostRecent().args;
+    expect(start).toMatch(/^\d{4}-\d{2}-\d{2}T00:00:00$/);
+    expect(end).toMatch(/^\d{4}-\d{2}-\d{2}T23:59:59$/);
+  });
+
+  it('should reload with the selected species', () => {
+    component.onSpeciesChange(3);
+    expect(api.getDashboardStats).toHaveBeenCalledWith(3, jasmine.any(String), jasmine.any(String));
+    expect(api.getDailyStats).toHaveBeenCalledWith(3, jasmine.any(String), jasmine.any(String));
+  });
+
+  it('should show the species filter when several species are visible', () => {
+    expect(fixture.nativeElement.textContent).toContain('Filtrer par espèce');
   });
 
   it('should change period and reload data', () => {
@@ -63,94 +57,41 @@ describe('Dashboard as a regular user', () => {
     expect(component.selectedPeriod).toBe('week');
     expect(component.loadData).toHaveBeenCalled();
   });
+
+  it('should format labels correctly', () => {
+    component.selectedPeriod = 'today';
+    expect(component.formatLabel('8h')).toBe('8h');
+    component.selectedPeriod = 'week';
+    expect(component.formatLabel('2024-10-25')).toBe('25/10');
+  });
+
+  it('should paginate monthly data', () => {
+    component.dailyChartData.set(Array.from({ length: 20 }, (_, i) => ({ time: `2024-01-${i + 1}`, count: i })));
+    component.selectedPeriod = 'month';
+    expect(component.paginatedChartData.length).toBe(7);
+    expect(component.hasPreviousPage()).toBeTrue();
+    component.previousPage();
+    expect(component.visibleWeekIndex).toBe(1);
+    component.nextPage();
+    expect(component.visibleWeekIndex).toBe(0);
+  });
 });
 
-describe('Dashboard as an admin', () => {
-    let component: Dashboard;
-    let fixture: ComponentFixture<Dashboard>;
-    let apiService: ApiService;
-
-    beforeEach(async () => {
-        await TestBed.configureTestingModule({
-        imports: [Dashboard],
-        providers: [
-            { provide: ApiService, useClass: MockApiService },
-            { provide: AuthService, useValue: { isAdmin: () => true } },
-            provideNoopAnimations(),
-        ],
-        }).compileComponents();
-
-        fixture = TestBed.createComponent(Dashboard);
-        component = fixture.componentInstance;
-        apiService = TestBed.inject(ApiService);
-        fixture.detectChanges();
-    });
-
-    it('should load roles on init', () => {
-        spyOn(apiService, 'getRoles').and.callThrough();
-        component.ngOnInit();
-        expect(apiService.getRoles).toHaveBeenCalled();
-        expect(component.profiles.length).toBe(3);
-    });
-
-    it('should change profile and reload data', () => {
-        spyOn(component, 'loadData').and.callThrough();
-        component.onProfileChange('aras');
-        expect(component.selectedRole).toBe('aras');
-        expect(component.loadData).toHaveBeenCalled();
-    });
-});
-
-describe('Dashboard - Common', () => {
-    let component: Dashboard;
-    let fixture: ComponentFixture<Dashboard>;
-
-    beforeEach(async () => {
-        await TestBed.configureTestingModule({
-            imports: [Dashboard],
-            providers: [
-                { provide: ApiService, useClass: MockApiService },
-                { provide: AuthService, useValue: { isAdmin: () => false } },
-                provideNoopAnimations(),
-            ],
-        }).compileComponents();
-
-        fixture = TestBed.createComponent(Dashboard);
-        component = fixture.componentInstance;
-        fixture.detectChanges();
-    });
-
-    it('should format labels correctly', () => {
-        component.selectedPeriod = 'today';
-        expect(component.formatLabel('8h')).toBe('8h');
-        component.selectedPeriod = 'week';
-        expect(component.formatLabel('2024-10-25')).toBe('25/10');
-    });
-
-    it('should handle pagination', () => {
-        const dailyData = Array.from({ length: 20 }, (_, i) => ({ time: `2024-01-${i + 1}`, count: i }));
-        component.dailyChartData.set(dailyData);
-        component.selectedPeriod = 'month'; // 7 days per page
-        
-        expect(component.paginatedChartData.length).toBe(7);
-        expect(component.hasPreviousPage()).toBe(true);
-        expect(component.hasNextPage()).toBe(false);
-
-        component.previousPage();
-        expect(component.visibleWeekIndex).toBe(1);
-        expect(component.hasNextPage()).toBe(true);
-
-        component.nextPage();
-        expect(component.visibleWeekIndex).toBe(0);
-    });
-
-    it('should get correct range label', () => {
-        component.dailyChartData.set([{ time: '2024-01-01', count: 10 }, { time: '2024-01-07', count: 20 }]);
-        component.selectedPeriod = 'week';
-        expect(component.getRangeLabel()).toBe('Du 01/01 au 07/01');
-
-        component.dailyChartData.set([{ time: '8h', count: 10 }, { time: '10h', count: 20 }]);
-        component.selectedPeriod = 'today';
-        expect(component.getRangeLabel()).toBe('8h - 10h');
-    });
+describe('Dashboard with a single species', () => {
+  it('should hide the species filter', async () => {
+    const api = jasmine.createSpyObj<ApiService>('ApiService', ['getDashboardStats', 'getDailyStats']);
+    api.getDashboardStats.and.returnValue(of({ totalInteractions: 0, activeModules: 0, lastInteraction: '' }));
+    api.getDailyStats.and.returnValue(of([]));
+    await TestBed.configureTestingModule({
+      imports: [Dashboard],
+      providers: [
+        { provide: ApiService, useValue: api },
+        { provide: AuthService, useValue: createAuthMock('ROLE_CHERCHEUR', [{ speciesId: 1, name: 'Macaws', description: null }]) },
+        provideNoopAnimations(),
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(Dashboard);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).not.toContain('Filtrer par espèce');
+  });
 });

@@ -1,123 +1,66 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { of, throwError } from 'rxjs';
+import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
+import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { ModuleDetail } from './module-detail';
 import { ApiService } from '../../../services/api';
 import { AuthService } from '../../../services/auth';
-import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { Module } from '../../../models/interfaces';
-import { ActivatedRoute, Router } from '@angular/router';
+import { createAuthMock } from '../../../testing/auth-mock';
 
-class MockApiService {
-  getModuleById(id: number) {
-    return of(mockModule);
-  }
-  updateModule(id: number, module: Module) {
-    return of(module);
-  }
-  createModule(module: Module) {
-    return of(module);
-  }
-  deleteModule(id: number) {
-    return of(undefined);
-  }
-}
-
-const mockModule: Module = {
-  id: 1,
-  name: 'Test Module',
-  location: 'Test Location',
-  status: 'Actif',
-  ip: '1.2.3.4',
-  config: {
-    volume: 50,
-    mode: 'Manuel',
-    actif: true,
-    son: true,
-  },
+const MODULE: Module = {
+  moduleId: 5, name: 'Module Ara 1', ipAddress: '192.168.1.10', status: 'ONLINE',
+  batteryLevel: 80, volume: 30, currentMode: 'SEQUENTIAL', isActive: true, lastSeenAt: null,
+  speciesId: 1, speciesName: 'Macaws', playlistId: null, playlistName: null,
 };
 
+async function setup(role: string, moduleResponse = of(MODULE)) {
+  const api = jasmine.createSpyObj<ApiService>('ApiService', ['getModuleById', 'updateModuleConfig']);
+  api.getModuleById.and.returnValue(moduleResponse);
+  api.updateModuleConfig.and.returnValue(of({ ...MODULE, volume: 70, currentMode: 'MANUAL' }));
+  const router = jasmine.createSpyObj<Router>('Router', ['navigate']);
+
+  await TestBed.configureTestingModule({
+    imports: [ModuleDetail],
+    providers: [
+      { provide: ApiService, useValue: api },
+      { provide: AuthService, useValue: createAuthMock(role) },
+      { provide: Router, useValue: router },
+      { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ id: '5' }) } } },
+      provideNoopAnimations(),
+    ],
+  }).compileComponents();
+
+  const fixture: ComponentFixture<ModuleDetail> = TestBed.createComponent(ModuleDetail);
+  fixture.detectChanges();
+  return { fixture, component: fixture.componentInstance, api, router };
+}
+
 describe('ModuleDetail', () => {
-  let component: ModuleDetail;
-  let fixture: ComponentFixture<ModuleDetail>;
-  let apiService: ApiService;
-  let router: Router;
-
-  beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      imports: [ModuleDetail],
-      providers: [
-        { provide: ApiService, useClass: MockApiService },
-        { provide: AuthService, useValue: { canEdit: () => true } },
-        {
-          provide: ActivatedRoute,
-          useValue: {
-            snapshot: {
-              paramMap: {
-                get: (key: string) => '1',
-              },
-            },
-          },
-        },
-        provideNoopAnimations(),
-      ],
-    }).compileComponents();
-
-    fixture = TestBed.createComponent(ModuleDetail);
-    component = fixture.componentInstance;
-    apiService = TestBed.inject(ApiService);
-    router = TestBed.inject(Router);
-    // Jasmine spy for router navigation
-    spyOn(router, 'navigate').and.returnValue(Promise.resolve(true));
-    fixture.detectChanges();
+  it('should load the module and prefill the config', async () => {
+    const { component, api } = await setup('ROLE_SOIGNEUR');
+    expect(api.getModuleById).toHaveBeenCalledWith(5);
+    expect(component.volume).toBe(30);
+    expect(component.currentMode).toBe('SEQUENTIAL');
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
-  it('should save a module and navigate', () => {
-    spyOn(apiService, 'updateModule').and.callThrough();
+  it('should save volume and mode through the config endpoint', async () => {
+    const { component, api, router } = await setup('ROLE_SOIGNEUR');
+    component.volume = 70;
+    component.currentMode = 'MANUAL';
     component.onSave();
-    expect(apiService.updateModule).toHaveBeenCalledWith(mockModule.id, mockModule);
+    expect(api.updateModuleConfig).toHaveBeenCalledWith(5, { volume: 70, currentMode: 'MANUAL' });
     expect(router.navigate).toHaveBeenCalledWith(['/modules']);
   });
 
-  it('should not save with invalid name', () => {
-    spyOn(apiService, 'updateModule').and.callThrough();
-    spyOn(window, 'alert');
-    const invalidModule = { ...mockModule, name: '' };
-    component.module.set(invalidModule);
-    fixture.detectChanges();
-    component.onSave();
-    expect(window.alert).toHaveBeenCalledWith('Le nom du module est obligatoire');
-    expect(apiService.updateModule).not.toHaveBeenCalled();
+  it('should hide the save button for researchers', async () => {
+    const { fixture } = await setup('ROLE_CHERCHEUR');
+    expect(fixture.nativeElement.textContent).not.toContain('Sauvegarder');
+    expect(fixture.nativeElement.textContent).toContain('Retour');
   });
 
-  it("should not save with invalid IP", () => {
-    spyOn(apiService, 'updateModule').and.callThrough();
-    spyOn(window, 'alert');
-    const invalidModule = { ...mockModule, ip: 'invalid-ip' };
-    component.module.set(invalidModule);
-    fixture.detectChanges();
-    component.onSave();
-    expect(window.alert).toHaveBeenCalledWith("Format d'adresse IP invalide");
-    expect(apiService.updateModule).not.toHaveBeenCalled();
-  });
-
-  it('should delete a module and navigate', () => {
-    spyOn(window, 'confirm').and.returnValue(true);
-    spyOn(apiService, 'deleteModule').and.callThrough();
-    component.onDelete();
-    expect(apiService.deleteModule).toHaveBeenCalledWith(mockModule.id);
-    expect(router.navigate).toHaveBeenCalledWith(['/modules']);
-  });
-
-  it('should navigate on cancel', () => {
-    component.onCancel();
-    expect(router.navigate).toHaveBeenCalledWith(['/modules']);
-  });
-
-  it('should format volume label correctly', () => {
-    expect(component.formatVolumeLabel(50)).toBe('50%');
+  it('should show an error when the module cannot be loaded', async () => {
+    const { component } = await setup('ROLE_SOIGNEUR', throwError(() => ({ status: 403 })));
+    expect(component.loadError()).toContain('accès refusé');
   });
 });

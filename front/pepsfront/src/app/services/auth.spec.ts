@@ -1,250 +1,122 @@
 import { TestBed } from '@angular/core/testing';
-import { AuthService } from './auth';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { AuthService } from './auth';
 import { environment } from '../../environments/environment';
+import { AuthResponse } from '../models/interfaces';
+
+const BASE_URL = (environment as any).apiUrl || 'http://localhost:8080/PEPs_back';
+
+/** Lets the async verifySession() settle after the /auth/me response is flushed. */
+const nextTick = () => new Promise(resolve => setTimeout(resolve));
+
+function authResponse(role: string, overrides: Partial<AuthResponse> = {}): AuthResponse {
+  return {
+    authenticated: true,
+    userId: 1,
+    login: 'tester',
+    role,
+    supervisedSpecies: [{ speciesId: 1, name: 'Macaws', description: null }],
+    message: 'Authentication successful.',
+    ...overrides,
+  };
+}
 
 describe('AuthService', () => {
   let service: AuthService;
   let httpMock: HttpTestingController;
 
-  beforeEach(() => {
-    // Clear session storage to ensure clean state
-    sessionStorage.clear();
-
+  function createService(meResponse: AuthResponse | null) {
     TestBed.configureTestingModule({
-      providers: [
-        provideHttpClient(),
-        provideHttpClientTesting()
-      ]
+      providers: [provideHttpClient(), provideHttpClientTesting()],
     });
     service = TestBed.inject(AuthService);
     httpMock = TestBed.inject(HttpTestingController);
+    const meReq = httpMock.expectOne(`${BASE_URL}/auth/me`);
+    if (meResponse) {
+      meReq.flush(meResponse);
+    } else {
+      meReq.flush(null, { status: 401, statusText: 'Unauthorized' });
+    }
+  }
 
-    // Mock the automatic GET /auth/me call triggered by verifySession() in constructor
-    const baseUrl = (environment as any).apiUrl || 'http://localhost:8080/PEPs_back';
-    const meReq = httpMock.expectOne(`${baseUrl}/auth/me`);
-    expect(meReq.request.method).toBe('GET');
-    // We flush an error by default in beforeEach so it doesn't auto-login unless specified
-    meReq.flush(null, { status: 401, statusText: 'Unauthorized' });
+  async function loginAs(role: string) {
+    const promise = service.login('tester', 'secret');
+    httpMock.expectOne(`${BASE_URL}/auth/login`).flush(authResponse(role));
+    return promise;
+  }
+
+  beforeEach(() => sessionStorage.clear());
+  afterEach(() => httpMock.verify());
+
+  it('should start unauthenticated when /auth/me answers 401', async () => {
+    createService(null);
+    await nextTick();
+    expect(service.isAuthenticated()).toBeFalse();
+    expect(service.isInitialized()).toBeTrue();
   });
 
-  afterEach(() => {
-    httpMock.verify();
+  it('should restore the session from /auth/me', async () => {
+    createService(authResponse('ROLE_CHERCHEUR'));
+    await nextTick();
+    expect(service.isAuthenticated()).toBeTrue();
+    expect(service.currentRole()).toBe('ROLE_CHERCHEUR');
+    expect(service.supervisedSpecies().length).toBe(1);
   });
 
-  it('should be created', () => {
-    expect(service).toBeTruthy();
-  });
-
-  it('should have isAuthenticated signal initially set to false', () => {
-    expect(service.isAuthenticated()).toBe(false);
-  });
-
-  it('should set isAuthenticated to true on successful login', async () => {
-    const login = 'testuser';
-    const password = 'password';
-    const mockResponse = {
-      message: 'Login successful',
-      userId: 1,
-      login: 'testuser',
-      role: 'admin',
-      permission: 'admin'
-    };
-
-    const promise = service.login(login, password);
-
-    const baseUrl = (environment as any).apiUrl || 'http://localhost:8080/PEPs_back';
-    const req = httpMock.expectOne(`${baseUrl}/auth/login`);
-    expect(req.request.method).toBe('POST');
-    req.flush(mockResponse);
-
-    const result = await promise;
-
-    expect(result.success).toBe(true);
-    expect(service.isAuthenticated()).toBe(true);
+  it('should store user, role and species on successful login', async () => {
+    createService(null);
+    const result = await loginAs('ROLE_SOIGNEUR');
+    expect(result.success).toBeTrue();
     expect(service.currentUserId()).toBe(1);
-    expect(service.currentLogin()).toBe('testuser');
-    expect(service.currentRole()).toBe('admin');
+    expect(service.currentRole()).toBe('ROLE_SOIGNEUR');
+    expect(service.supervisedSpecies()[0].name).toBe('Macaws');
+    expect(JSON.parse(sessionStorage.getItem('peps_auth_session')!).role).toBe('ROLE_SOIGNEUR');
   });
 
-  it('should not set isAuthenticated to true on failed login', async () => {
-    const login = 'wronguser';
-    const password = 'wrongpassword';
-
-    const promise = service.login(login, password);
-
-    const baseUrl = (environment as any).apiUrl || 'http://localhost:8080/PEPs_back';
-    const req = httpMock.expectOne(`${baseUrl}/auth/login`);
-    expect(req.request.method).toBe('POST');
-    req.flush(null, { status: 401, statusText: 'Unauthorized' });
-
+  it('should report an error on failed login', async () => {
+    createService(null);
+    const promise = service.login('tester', 'wrong');
+    httpMock.expectOne(`${BASE_URL}/auth/login`).flush(null, { status: 401, statusText: 'Unauthorized' });
     const result = await promise;
-
-    expect(result.success).toBe(false);
-    expect(result.error).toBe('Login ou mot de passe incorrect');
-    expect(service.isAuthenticated()).toBe(false);
+    expect(result.success).toBeFalse();
+    expect(service.isAuthenticated()).toBeFalse();
   });
 
-  it('should set isAuthenticated to false on logout', () => {
-    // First, log in the user
-    const login = 'testuser';
-    const password = 'password';
-    const mockResponse = {
-      message: 'Login successful',
-      userId: 1,
-      login: 'testuser',
-      role: 'admin',
-      permission: 'admin'
-    };
-    const promise = service.login(login, password);
-    const baseUrl = (environment as any).apiUrl || 'http://localhost:8080/PEPs_back';
-    const req = httpMock.expectOne(`${baseUrl}/auth/login`);
-    req.flush(mockResponse);
+  it('should refuse empty credentials without calling the backend', async () => {
+    createService(null);
+    const result = await service.login('', '');
+    expect(result.success).toBeFalse();
+  });
 
-    // then, logout
+  it('should clear state on logout', async () => {
+    createService(null);
+    await loginAs('ROLE_ADMIN');
     service.logout();
-
-    const logoutReq = httpMock.expectOne(`${baseUrl}/auth/logout`);
-    expect(logoutReq.request.method).toBe('POST');
-    logoutReq.flush({});
-
-    expect(service.isAuthenticated()).toBe(false);
-    expect(service.currentUserId()).toBe(null);
-    expect(service.currentLogin()).toBe('');
-    expect(service.currentRole()).toBe('');
+    httpMock.expectOne(`${BASE_URL}/auth/logout`).flush({});
+    expect(service.isAuthenticated()).toBeFalse();
+    expect(service.supervisedSpecies()).toEqual([]);
+    expect(sessionStorage.getItem('peps_auth_session')).toBeNull();
   });
 
-  describe('AuthService Additional Tests', () => {
-    it('should return error if login or password are not provided', async () => {
-      let result = await service.login('', 'password');
-      expect(result.success).toBe(false);
-      expect(result.error).toBe('Login et mot de passe requis.');
+  it('ROLE_ADMIN is admin and can edit', async () => {
+    createService(null);
+    await loginAs('ROLE_ADMIN');
+    expect(service.isAdmin()).toBeTrue();
+    expect(service.canEdit()).toBeTrue();
+  });
 
-      result = await service.login('login', '');
-      expect(result.success).toBe(false);
-      expect(result.error).toBe('Login et mot de passe requis.');
-    });
+  it('ROLE_SOIGNEUR can edit but is not admin', async () => {
+    createService(null);
+    await loginAs('ROLE_SOIGNEUR');
+    expect(service.isAdmin()).toBeFalse();
+    expect(service.canEdit()).toBeTrue();
+  });
 
-    it('should restore session from sessionStorage', () => {
-      const session = {
-        userId: 1,
-        login: 'testuser',
-        role: 'admin',
-        permission: 'admin'
-      };
-      sessionStorage.setItem('peps_auth_session', JSON.stringify(session));
-
-      // Manually trigger session restoration for the test
-      (service as any).restoreFromStorage();
-
-      expect(service.isAuthenticated()).toBe(true);
-      expect(service.currentUserId()).toBe(1);
-      expect(service.currentLogin()).toBe('testuser');
-      expect(service.currentRole()).toBe('admin');
-      expect(service.currentUserPermission()).toBe('admin');
-    });
-
-    it('should not restore session if sessionStorage is empty', () => {
-      // The service was already injected in beforeEach, and sessionStorage was empty
-      // so the constructor already tried to restore from empty storage.
-      expect(service.isAuthenticated()).toBe(false);
-    });
-
-    it('isAdmin should be true for admin user', async () => {
-      const login = 'adminuser';
-      const password = 'password';
-      const mockResponse = {
-        message: 'Login successful',
-        userId: 1,
-        login: 'adminuser',
-        role: 'admin',
-        permission: 'admin'
-      };
-
-      const promise = service.login(login, password);
-
-      const baseUrl = (environment as any).apiUrl || 'http://localhost:8080/PEPs_back';
-      const req = httpMock.expectOne(`${baseUrl}/auth/login`);
-      req.flush(mockResponse);
-      await promise;
-
-      expect(service.isAdmin()).toBe(true);
-    });
-
-    it('isAdmin should be false for non-admin user', async () => {
-      const login = 'testuser';
-      const password = 'password';
-      const mockResponse = {
-        message: 'Login successful',
-        userId: 2,
-        login: 'testuser',
-        role: 'dauphin',
-        permission: 'viewer'
-      };
-
-      const promise = service.login(login, password);
-
-      const baseUrl = (environment as any).apiUrl || 'http://localhost:8080/PEPs_back';
-      const req = httpMock.expectOne(`${baseUrl}/auth/login`);
-      req.flush(mockResponse);
-      await promise;
-
-      expect(service.isAdmin()).toBe(false);
-    });
-
-    it('canEdit should be true for admin user', async () => {
-        const login = 'adminuser';
-        const password = 'password';
-        const mockResponse = {
-            message: 'Login successful',
-            userId: 1,
-            login: 'adminuser',
-            role: 'admin',
-            permission: 'admin'
-        };
-        const promise = service.login(login, password);
-        const baseUrl = (environment as any).apiUrl || 'http://localhost:8080/PEPs_back';
-        const req = httpMock.expectOne(`${baseUrl}/auth/login`);
-        req.flush(mockResponse);
-        await promise;
-        expect(service.canEdit()).toBe(true);
-    });
-
-    it('canEdit should be true for editor user', async () => {
-        const login = 'editoruser';
-        const password = 'password';
-        const mockResponse = {
-            message: 'Login successful',
-            userId: 2,
-            login: 'editoruser',
-            role: 'dauphin',
-            permission: 'editor'
-        };
-        const promise = service.login(login, password);
-        const baseUrl = (environment as any).apiUrl || 'http://localhost:8080/PEPs_back';
-        const req = httpMock.expectOne(`${baseUrl}/auth/login`);
-        req.flush(mockResponse);
-        await promise;
-        expect(service.canEdit()).toBe(true);
-    });
-
-    it('canEdit should be false for viewer user', async () => {
-        const login = 'vieweruser';
-        const password = 'password';
-        const mockResponse = {
-            message: 'Login successful',
-            userId: 3,
-            login: 'vieweruser',
-            role: 'aras',
-            permission: 'viewer'
-        };
-        const promise = service.login(login, password);
-        const baseUrl = (environment as any).apiUrl || 'http://localhost:8080/PEPs_back';
-        const req = httpMock.expectOne(`${baseUrl}/auth/login`);
-        req.flush(mockResponse);
-        await promise;
-        expect(service.canEdit()).toBe(false);
-    });
+  it('ROLE_CHERCHEUR is read-only', async () => {
+    createService(null);
+    await loginAs('ROLE_CHERCHEUR');
+    expect(service.isAdmin()).toBeFalse();
+    expect(service.canEdit()).toBeFalse();
   });
 });

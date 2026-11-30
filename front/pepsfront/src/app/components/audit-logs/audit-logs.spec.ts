@@ -1,84 +1,63 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
+import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { AuditLogsComponent } from './audit-logs';
 import { ApiService } from '../../services/api';
-import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { AuditLog } from '../../models/interfaces';
 
-class MockApiService {
-  getAuditLogs() {
-    const logs: AuditLog[] = [
-      { id: 1, action: 'CREATE', entityType: 'module', entityId: 1, entityName: 'Module 1', entityRole: 'admin', userLogin: 'admin', timestamp: new Date().toISOString(), oldValue: null, newValue: '{}', details: '' },
-      { id: 2, action: 'UPDATE', entityType: 'sound', entityId: 2, entityName: 'Sound 2', entityRole: 'user', userLogin: 'user', timestamp: new Date().toISOString(), oldValue: '{}', newValue: '{"name":"new name"}', details: '' },
-    ];
-    return of(logs);
-  }
-  getAuditLogsByEntity(entity: string) {
-    const logs: AuditLog[] = [
-      { id: 1, action: 'CREATE', entityType: 'module', entityId: 1, entityName: 'Module 1', entityRole: 'admin', userLogin: 'admin', timestamp: new Date().toISOString(), oldValue: null, newValue: '{}', details: '' },
-    ];
-    return of(logs);
-  }
-}
+const LOGS: AuditLog[] = [
+  { logId: 10, action: 'UPDATE_CONFIG', entityType: 'IoTModule', entityId: 101, details: 'Updated volume',
+    loggedAt: '2026-11-30T11:00:00', userId: 2, userLogin: 'ana' },
+  { logId: 11, action: 'LOGIN_FAILED', entityType: null, entityId: null, details: 'Failed login',
+    loggedAt: [2026, 11, 30, 11, 5], userId: null, userLogin: null },
+  { logId: 12, action: 'UPLOAD', entityType: 'Sound', entityId: 7, details: 'Queued sound',
+    loggedAt: '2026-11-30T12:00:00', userId: 2, userLogin: 'ana' },
+];
 
 describe('AuditLogsComponent', () => {
   let component: AuditLogsComponent;
   let fixture: ComponentFixture<AuditLogsComponent>;
-  let apiService: ApiService;
+  let api: jasmine.SpyObj<ApiService>;
 
   beforeEach(async () => {
+    api = jasmine.createSpyObj<ApiService>('ApiService', ['getAuditLogs', 'getUsers']);
+    api.getAuditLogs.and.returnValue(of(LOGS));
+    api.getUsers.and.returnValue(of([]));
     await TestBed.configureTestingModule({
       imports: [AuditLogsComponent],
-      providers: [
-        { provide: ApiService, useClass: MockApiService },
-        provideNoopAnimations(),
-      ],
+      providers: [{ provide: ApiService, useValue: api }, provideNoopAnimations()],
     }).compileComponents();
-
     fixture = TestBed.createComponent(AuditLogsComponent);
     component = fixture.componentInstance;
-    apiService = TestBed.inject(ApiService);
     fixture.detectChanges();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
+  it('should load all logs on init', () => {
+    expect(api.getAuditLogs).toHaveBeenCalledWith(null);
+    expect(component.logs().length).toBe(3);
   });
 
-  it('should load logs on init', () => {
-    spyOn(apiService, 'getAuditLogs').and.callThrough();
-    component.ngOnInit();
-    expect(apiService.getAuditLogs).toHaveBeenCalled();
-    expect(component.logs().length).toBe(2);
+  it('should filter by user on the server', () => {
+    component.selectedUserId = 2;
+    component.onUserFilterChange();
+    expect(api.getAuditLogs).toHaveBeenCalledWith(2);
   });
 
-  it('should filter logs by entity', () => {
-    spyOn(apiService, 'getAuditLogsByEntity').and.callThrough();
-    component.filterEntity.set('module');
-    component.onFilterChange();
-    expect(apiService.getAuditLogsByEntity).toHaveBeenCalledWith('module');
-    expect(component.logs().length).toBe(1);
+  it('should filter by entity type on the client', () => {
+    expect(component.entityTypes()).toEqual(['IoTModule', 'Sound']);
+    component.onEntityFilterChange('Sound');
+    expect(component.filteredLogs().map(l => l.logId)).toEqual([12]);
   });
 
-  it('should toggle expand log', () => {
-    expect(component.isExpanded(1)).toBe(false);
-    component.toggleExpand(1);
-    expect(component.isExpanded(1)).toBe(true);
-    component.toggleExpand(1);
-    expect(component.isExpanded(1)).toBe(false);
+  it('should label system events and format entities', () => {
+    expect(fixture.nativeElement.textContent).toContain('Système');
+    expect(component.formatEntityInfo(LOGS[0])).toBe('IoTModule #101');
+    expect(component.formatEntityInfo(LOGS[1])).toBe('—');
   });
 
-  it('should get correct action icon and class', () => {
-    expect(component.getActionIcon('CREATE')).toBe('add_circle');
-    expect(component.getActionClass('CREATE')).toBe('action-create');
-    expect(component.getActionIcon('UPDATE')).toBe('edit');
-    expect(component.getActionClass('UPDATE')).toBe('action-update');
-    expect(component.getActionIcon('DELETE')).toBe('delete');
-    expect(component.getActionClass('DELETE')).toBe('action-delete');
-  });
-
-  it('should format entity info', () => {
-    const log: AuditLog = { id: 1, action: 'CREATE', entityType: 'module', entityId: 1, entityName: 'Module 1', entityRole: 'admin', userLogin: 'admin', timestamp: new Date().toISOString(), oldValue: null, newValue: '{}', details: '' };
-    expect(component.formatEntityInfo(log)).toBe('module "Module 1" #1 (admin)');
+  it('should classify actions', () => {
+    expect(component.getActionClass('UPLOAD')).toBe('action-create');
+    expect(component.getActionClass('UPDATE_CONFIG')).toBe('action-update');
+    expect(component.getActionClass('LOGIN_FAILED')).toBe('action-delete');
   });
 });
