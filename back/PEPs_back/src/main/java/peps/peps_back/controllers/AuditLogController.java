@@ -1,122 +1,71 @@
 package peps.peps_back.controllers;
 
+import java.util.List;
+import java.util.stream.Collectors;
+import javax.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
-import peps.peps_back.domain.AuditLog;
-import peps.peps_back.repositories.AuditLogRepository;
-
-import java.util.Calendar;
-import java.util.Date;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.stream.Collectors;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.InsufficientAuthenticationException;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import peps.peps_back.dto.AuditLogDTO;
+import peps.peps_back.services.AuditService;
+import peps.peps_back.services.UserService;
 
 /**
- * Contrôleur pour accéder au journal d'audit.
- * Réservé aux administrateurs.
- * 
- * Note: Affiche uniquement les logs des 3 derniers mois.
- * Les logs plus anciens sont accessibles via la section Archive.
- * 
- * @author Anas EL HOUDI
+ * REST controller for querying system and security audit trails ({@code /audit-logs}).
+ * Strictly restricted to {@code ROLE_ADMIN} under the Principle of Least Privilege.
+ *
+ * @author Franco Valdebenito
+ * @version 2.0
  */
 @RestController
 @RequestMapping("/audit-logs")
-@CrossOrigin(origins = "*")
 public class AuditLogController {
 
-    @Autowired
-    private AuditLogRepository auditLogRepository;
+    private final AuditService auditService;
 
     /**
-     * Récupère les logs d'audit des 3 derniers mois (plus récents en premier).
-     * Les logs plus anciens sont accessibles via la section Archive.
-     * 
-     * @return Liste des entrées d'audit récentes
+     * Constructor for dependency injection.
+     *
+     * @param auditService service querying persisted audit trail entries
+     */
+    @Autowired
+    public AuditLogController(AuditService auditService) {
+        this.auditService = auditService;
+    }
+
+    /**
+     * Retrieves audit log entries, optionally filtered by actor {@code userId}.
+     *
+     * @param userId  optional user ID filter (returns all logs when {@code null})
+     * @param request current HTTP request carrying JWT security attributes
+     * @return {@code 200 OK} with list of {@link AuditLogDTO}
      */
     @GetMapping
-    public ResponseEntity<List<Map<String, Object>>> getAllLogs() {
-        Date cutoffDate = getCutoffDate();
-        List<AuditLog> logs = auditLogRepository.findByTimestampAfterOrderByTimestampDesc(cutoffDate);
+    public ResponseEntity<List<AuditLogDTO>> getAuditLogs(
+            @RequestParam(value = "userId", required = false) Integer userId,
+            HttpServletRequest request) {
+        requireAdminRole(request);
 
-        List<Map<String, Object>> dtos = logs.stream()
-                .map(this::toDTO)
+        List<AuditLogDTO> logs = auditService.getAuditLogs(userId).stream()
+                .map(AuditLogDTO::fromEntity)
                 .collect(Collectors.toList());
-
-        return ResponseEntity.ok(dtos);
+        return ResponseEntity.ok(logs);
     }
 
-    /**
-     * Récupère les logs des 3 derniers mois pour un type d'entité spécifique.
-     * 
-     * @param entityType Le type d'entité (module, sound, user)
-     * @return Liste des entrées d'audit filtrées
-     */
-    @GetMapping("/by-entity/{entityType}")
-    public ResponseEntity<List<Map<String, Object>>> getLogsByEntity(@PathVariable String entityType) {
-        Date cutoffDate = getCutoffDate();
-        List<AuditLog> logs = auditLogRepository.findByEntityTypeAndTimestampAfterOrderByTimestampDesc(
-                entityType, cutoffDate);
-
-        List<Map<String, Object>> dtos = logs.stream()
-                .map(this::toDTO)
-                .collect(Collectors.toList());
-
-        return ResponseEntity.ok(dtos);
-    }
-
-    /**
-     * Récupère les logs d'un utilisateur spécifique.
-     * 
-     * @param userLogin Le login de l'utilisateur
-     * @return Liste des entrées d'audit filtrées
-     */
-    @GetMapping("/by-user/{userLogin}")
-    public ResponseEntity<List<Map<String, Object>>> getLogsByUser(@PathVariable String userLogin) {
-        List<AuditLog> logs = auditLogRepository.findByUserLoginOrderByTimestampDesc(userLogin);
-
-        List<Map<String, Object>> dtos = logs.stream()
-                .map(this::toDTO)
-                .collect(Collectors.toList());
-
-        return ResponseEntity.ok(dtos);
-    }
-
-    /**
-     * Convertit une entité AuditLog en DTO pour le frontend.
-     */
-    private Map<String, Object> toDTO(AuditLog log) {
-        Map<String, Object> dto = new HashMap<>();
-        dto.put("id", log.getId());
-        dto.put("action", log.getAction());
-        dto.put("entityType", log.getEntityType());
-        dto.put("entityId", log.getEntityId());
-        dto.put("entityName", log.getEntityName());
-        dto.put("entityRole", log.getEntityRole());
-        dto.put("userLogin", log.getUserLogin());
-        dto.put("timestamp", log.getTimestamp() != null ? log.getTimestamp().getTime() : null);
-        dto.put("oldValue", log.getOldValue());
-        dto.put("newValue", log.getNewValue());
-        dto.put("details", log.getDetails());
-        return dto;
-    }
-
-    /**
-     * Gets the cutoff date (3 months ago from today at start of month).
-     * Audit logs older than this are available in the Archive section.
-     * 
-     * @author Anas EL HOUDI
-     */
-    private Date getCutoffDate() {
-        Calendar cutoff = Calendar.getInstance();
-        cutoff.add(Calendar.MONTH, -3);
-        cutoff.set(Calendar.DAY_OF_MONTH, 1);
-        cutoff.set(Calendar.HOUR_OF_DAY, 0);
-        cutoff.set(Calendar.MINUTE, 0);
-        cutoff.set(Calendar.SECOND, 0);
-        cutoff.set(Calendar.MILLISECOND, 0);
-        return cutoff.getTime();
+    private void requireAdminRole(HttpServletRequest request) {
+        Object userIdAttr = request.getAttribute("userId");
+        Object roleAttr = request.getAttribute("role");
+        if (!(userIdAttr instanceof Number) || roleAttr == null) {
+            throw new InsufficientAuthenticationException("Authentication required to view audit logs.");
+        }
+        if (!UserService.ROLE_ADMIN.equals(roleAttr.toString())) {
+            throw new AccessDeniedException(
+                    "Access denied: administrator privileges required to inspect audit logs.");
+        }
     }
 }
