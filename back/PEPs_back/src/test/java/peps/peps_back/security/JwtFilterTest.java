@@ -28,7 +28,7 @@ import static org.mockito.Mockito.when;
  * Unit tests for {@link JwtFilter}.
  *
  * @author Franco Valdebenito
- * @version 1.0
+ * @version 1.1
  */
 @ExtendWith(MockitoExtension.class)
 class JwtFilterTest {
@@ -59,6 +59,18 @@ class JwtFilterTest {
             throws ServletException, IOException {
         when(request.getMethod()).thenReturn("POST");
         when(request.getServletPath()).thenReturn("/auth/login");
+
+        jwtFilter.doFilter(request, response, filterChain);
+
+        verify(filterChain).doFilter(request, response);
+        verify(response, never()).setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+    }
+
+    @Test
+    void doFilter_WithPublicHealthRoute_ShouldBypassAuthAndContinueChain()
+            throws ServletException, IOException {
+        when(request.getMethod()).thenReturn("GET");
+        when(request.getServletPath()).thenReturn("/health");
 
         jwtFilter.doFilter(request, response, filterChain);
 
@@ -115,10 +127,40 @@ class JwtFilterTest {
     }
 
     @Test
-    void doFilter_WithValidApiKeyOnExternalObservationIngestion_ShouldAuthenticateAsSystem_ENF10()
+    void doFilter_WithValidApiKeyOnExternalMeasurementIngestion_ShouldAuthenticateAsSystem_ENF10()
             throws ServletException, IOException {
         when(request.getMethod()).thenReturn("POST");
-        when(request.getServletPath()).thenReturn("/observations");
+        when(request.getServletPath()).thenReturn("/measurements");
+        when(request.getHeader(JwtFilter.API_KEY_HEADER)).thenReturn(TEST_API_KEY);
+
+        jwtFilter.doFilter(request, response, filterChain);
+
+        verify(request).setAttribute("authType", "API_KEY");
+        verify(request).setAttribute("login", "iot-system");
+        verify(request).setAttribute("role", JwtFilter.ROLE_SYSTEM);
+        verify(filterChain).doFilter(request, response);
+    }
+
+    @Test
+    void doFilter_WithValidApiKeyOnModuleHeartbeat_ShouldAuthenticateAsSystem_ENF10()
+            throws ServletException, IOException {
+        when(request.getMethod()).thenReturn("POST");
+        when(request.getServletPath()).thenReturn("/modules/101/heartbeat");
+        when(request.getHeader(JwtFilter.API_KEY_HEADER)).thenReturn(TEST_API_KEY);
+
+        jwtFilter.doFilter(request, response, filterChain);
+
+        verify(request).setAttribute("authType", "API_KEY");
+        verify(request).setAttribute("login", "iot-system");
+        verify(request).setAttribute("role", JwtFilter.ROLE_SYSTEM);
+        verify(filterChain).doFilter(request, response);
+    }
+
+    @Test
+    void doFilter_WithValidApiKeyOnAudioDownloadTrigger_ShouldAuthenticateAsSystem_ENF10()
+            throws ServletException, IOException {
+        when(request.getMethod()).thenReturn("POST");
+        when(request.getServletPath()).thenReturn("/audio/download/10");
         when(request.getHeader(JwtFilter.API_KEY_HEADER)).thenReturn(TEST_API_KEY);
 
         jwtFilter.doFilter(request, response, filterChain);
@@ -133,7 +175,7 @@ class JwtFilterTest {
     void doFilter_WithInvalidApiKey_ShouldRejectWith401()
             throws ServletException, IOException {
         when(request.getMethod()).thenReturn("POST");
-        when(request.getServletPath()).thenReturn("/modules");
+        when(request.getServletPath()).thenReturn("/modules/101/heartbeat");
         when(request.getHeader(JwtFilter.API_KEY_HEADER)).thenReturn("forged-wrong-key");
 
         jwtFilter.doFilter(request, response, filterChain);
@@ -157,11 +199,11 @@ class JwtFilterTest {
     }
 
     @Test
-    void doFilter_WithValidKeeperJwtOnManualObservationPost_ShouldAllowHumanAccess()
+    void doFilter_WithValidKeeperJwtOnManualMeasurementPost_ShouldAllowHumanAccess()
             throws ServletException, IOException {
         String keeperJwt = JwtUtil.generateToken(10L, "soigneur_ara", "ROLE_SOIGNEUR");
         when(request.getMethod()).thenReturn("POST");
-        when(request.getServletPath()).thenReturn("/observations");
+        when(request.getServletPath()).thenReturn("/measurements");
         when(request.getHeader(JwtFilter.API_KEY_HEADER)).thenReturn(null);
         when(request.getCookies()).thenReturn(new Cookie[]{new Cookie(JwtUtil.COOKIE_NAME, keeperJwt)});
 

@@ -1,7 +1,9 @@
 package peps.peps_back.security;
 
 import io.jsonwebtoken.Claims;
-
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import javax.servlet.Filter;
 import javax.servlet.FilterChain;
 import javax.servlet.ServletException;
@@ -10,9 +12,6 @@ import javax.servlet.ServletResponse;
 import javax.servlet.http.Cookie;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 
 /**
  * Security Servlet Filter acting as the central authentication Policy Enforcement Point
@@ -29,7 +28,7 @@ import java.security.MessageDigest;
  * </ol>
  *
  * @author Franco Valdebenito
- * @version 2.0
+ * @version 2.1
  */
 public class JwtFilter implements Filter {
 
@@ -128,10 +127,6 @@ public class JwtFilter implements Filter {
         chain.doFilter(request, response);
     }
 
-    // -------------------------------------------------------------------------
-    // Routing & Authentication Helpers
-    // -------------------------------------------------------------------------
-
     private String extractEffectivePath(HttpServletRequest req) {
         String servletPath = req.getServletPath();
         if (servletPath != null && !servletPath.isBlank()) {
@@ -163,10 +158,12 @@ public class JwtFilter implements Filter {
      * Defines the subset of endpoints accessible via {@value #API_KEY_HEADER}
      * following the Principle of Least Privilege:
      * <ul>
-     *   <li>{@code POST /modules} and {@code POST /modules/{id}/heartbeat}: ESP32 registration &amp; telemetry</li>
-     *   <li>{@code POST /interactions}: ESP32 enrichment interaction triggers</li>
-     *   <li>{@code POST /observations}: External system &amp; sensor observation ingestion</li>
-     *   <li>{@code GET /sounds/{id}/file} and {@code GET /audio/download/...}: Device audio retrieval</li>
+     *   <li>{@code POST /modules/{id}/heartbeat}: ESP32 device liveness &amp; config sync</li>
+     *   <li>{@code POST /interactions}: ESP32 enclosure interaction events</li>
+     *   <li>{@code POST /measurements}: External system &amp; sensor scientific telemetry</li>
+     *   <li>{@code POST /audio/download/{soundId}} and {@code GET /audio/download/status/{jobId}}:
+     *       Asynchronous ESP32 PCM audio retrieval</li>
+     *   <li>{@code GET /sounds/{id}/file}: Direct binary audio streaming</li>
      * </ul>
      */
     private boolean isApiKeyAllowedRoute(String path, String method) {
@@ -174,10 +171,10 @@ public class JwtFilter implements Filter {
             return false;
         }
         if ("POST".equalsIgnoreCase(method)) {
-            return "/modules".equals(path)
-                    || (path.startsWith("/modules/") && path.endsWith("/heartbeat"))
+            return (path.startsWith("/modules/") && path.endsWith("/heartbeat"))
                     || "/interactions".equals(path)
-                    || "/observations".equals(path);
+                    || "/measurements".equals(path)
+                    || path.startsWith("/audio/download/");
         }
         if ("GET".equalsIgnoreCase(method)) {
             return (path.startsWith("/sounds/") && path.endsWith("/file"))
