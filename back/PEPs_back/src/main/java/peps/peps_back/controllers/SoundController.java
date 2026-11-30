@@ -1,403 +1,289 @@
-/**
- * REST controller that manages sound metadata and file storage operations.
- *
- * <p>Multi-profile behavior is handled with the {@code role} filter so each profile only accesses
- * its own sounds.
- *
- * @author BOUNOUA Ilyas, VAZEILLE Clément, Anas EL HOUDI, Haytam BEN SRIBIT
- */
 package peps.peps_back.controllers;
 
 import java.io.IOException;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import javax.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import io.minio.errors.ErrorResponseException;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.core.io.ByteArrayResource;
-import org.springframework.core.io.Resource;
+import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.InsufficientAuthenticationException;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.PutMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 import peps.peps_back.domain.Sound;
-import peps.peps_back.domain.User;
-import peps.peps_back.repositories.SoundRepository;
-import peps.peps_back.repositories.UserRepository;
+import peps.peps_back.dto.SoundDTO;
 import peps.peps_back.services.AuditService;
-import peps.peps_back.services.MinioStorageService;
+import peps.peps_back.services.SoundService;
+import peps.peps_back.services.UserService;
 
+/**
+ * REST controller for audio catalog management ({@code /sounds}), asynchronous
+ * MinIO/Redis ingestion, binary audio streaming and ESP32 audio preparation.
+ *
+ * @author Franco Valdebenito
+ * @version 2.0
+ */
 @RestController
 @RequestMapping("/sounds")
-@CrossOrigin(origins = {"http://localhost:4200", "http://51.75.126.85"})
 public class SoundController {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(SoundController.class);
 
-    private final SoundRepository soundRepository;
-    private final MinioStorageService minioStorageService;
+    private final SoundService soundService;
+    private final AuditService auditService;
 
+    /**
+     * Constructor for dependency injection.
+     *
+     * @param soundService service handling audio persistence, MinIO storage, and Redis jobs
+     * @param auditService service recording audio catalog mutations
+     */
     @Autowired
-    private AuditService auditService;
-
-    @Autowired
-    private UserRepository userRepository;
-
-    public SoundController(SoundRepository soundRepository, MinioStorageService minioStorageService) {
-        this.soundRepository = soundRepository;
-        this.minioStorageService = minioStorageService;
+    public SoundController(SoundService soundService, AuditService auditService) {
+        this.soundService = soundService;
+        this.auditService = auditService;
     }
 
     /**
-     * Lists sounds filtered by role.
+     * Lists all catalog sounds, optionally filtered by {@code soundType}.
      *
-     * @param role Role to filter by (e.g., 'dauphin', 'aras'). If null, returns
-     *             all.
+     * @param type    optional sound type filter (e.g., {@code AMBIENT}, {@code EFFECT})
+     * @param request current HTTP request carrying JWT security attributes
+     * @return {@code 200 OK} with list of {@link SoundDTO}
      */
     @GetMapping
-    public ResponseEntity<List<SoundDTO>> getAllSounds(@RequestParam(required = false) String role) {
-        List<Sound> sounds;
+    public ResponseEntity<List<SoundDTO>> listSounds(
+            @RequestParam(value = "type", required = false) String type,
+            HttpServletRequest request) {
+        requireAuthenticatedUser(request);
 
-        if (role != null && !role.isEmpty()) {
-            sounds = soundRepository.findByOwnerRole(role.toLowerCase());
-        } else {
-            sounds = soundRepository.findAll();
-        }
+        List<Sound> sounds = (type != null && !type.isBlank())
+                ? soundService.getSoundsByType(type)
+                : soundService.getAllSounds();
 
         List<SoundDTO> dtos = sounds.stream()
-                .map(s -> new SoundDTO(
-                        s.getIdsound(),
-                        s.getNom(),
-                        s.getTypeSon(),
-                        s.getExtension()))
+                .map(SoundDTO::fromEntity)
                 .collect(Collectors.toList());
-
         return ResponseEntity.ok(dtos);
     }
 
     /**
-     * Streams the sound file associated with the given sound identifier.
+     * Retrieves metadata for a single sound by its primary key.
      *
-     * @param id sound identifier
-     * @return audio resource when found, or a not found/server error response
+     * @param id      sound identifier
+     * @param request current HTTP request carrying JWT security attributes
+     * @return {@code 200 OK} with {@link SoundDTO}
+     */
+    @GetMapping("/{id}")
+    public ResponseEntity<SoundDTO> getSoundById(
+                @PathVariable("id") Integer id,
+            HttpServletRequest request) {
+        requireAuthenticatedUser(request);
+        Sound sound = soundService.getSoundById(id);
+        return ResponseEntity.ok(SoundDTO.fromEntity(sound));
+    }
+
+    /**
+     * Streams the raw binary audio file stored in MinIO for web playback or download.
+     *
+     * @param id      sound identifier
+     * @param request current HTTP request carrying JWT security attributes
+     * @return {@code 200 OK} with audio bytes and matching MIME {@code Content-Type}
      */
     @GetMapping("/{id}/file")
-    public ResponseEntity<Resource> getSoundFile(@PathVariable Integer id) {
-        Sound sound = soundRepository.findById(id).orElse(null);
-        if (sound == null) {
-            return ResponseEntity.notFound().build();
-        }
+    public ResponseEntity<byte[]> downloadSoundFile(
+            @PathVariable("id") Integer id,
+            HttpServletRequest request) {
+        requireAuthenticatedUser(request);
 
-        if (sound.getChemin() == null || sound.getChemin().isEmpty()) {
-            return ResponseEntity.notFound().build();
-        }
+        Sound sound = soundService.getSoundById(id);
+        byte[] audioBytes = soundService.downloadSoundFile(id);
 
-        try {
-            byte[] fileContent = minioStorageService.downloadSound(sound.getChemin());
-            Resource resource = new ByteArrayResource(fileContent);
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(resolveAudioMediaType(sound.getExtension()));
+        String filename = sanitizeFilename(sound.getName(), sound.getExtension());
+        headers.setContentDisposition(ContentDisposition.inline().filename(filename).build());
+        headers.setContentLength(audioBytes.length);
 
-            String contentType = getContentType(sound.getExtension());
-            String fileName = sound.getNom().replaceAll("[^a-zA-Z0-9\\s]", "_").replaceAll("\\s+", "_")
-                    + "." + sound.getExtension().replace(".", "");
-
-            return ResponseEntity.ok()
-                    .contentType(MediaType.parseMediaType(contentType))
-                    .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + fileName + "\"")
-                    .body(resource);
-        } catch (ErrorResponseException e) {
-            if (e.errorResponse() != null && "NoSuchKey".equalsIgnoreCase(e.errorResponse().code())) {
-                return ResponseEntity.notFound().build();
-            }
-            LOGGER.error("MinIO error loading file: {}", e.getMessage(), e);
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
-        } catch (Exception e) {
-            LOGGER.error("Error loading file: {}", e.getMessage(), e);
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
-        }
+        return new ResponseEntity<>(audioBytes, headers, HttpStatus.OK);
     }
 
     /**
-     * Resolves an audio MIME type from a file extension.
+     * Uploads a new audio file via {@code multipart/form-data}, registers metadata
+     * and dispatches an asynchronous validation/storage pipeline job to Redis Streams.
      *
-     * @param extension file extension with or without leading dot
-     * @return MIME type corresponding to the extension, or
-     *         {@code application/octet-stream}
-     */
-    private String getContentType(String extension) {
-        String normalizedExtension = extension.replace(".", "").toLowerCase();
-        switch (normalizedExtension) {
-            case "mp3":
-                return "audio/mpeg";
-            case "wav":
-                return "audio/wav";
-            case "ogg":
-                return "audio/ogg";
-            case "m4a":
-                return "audio/mp4";
-            default:
-                return "application/octet-stream";
-        }
-    }
-
-    @Autowired
-    private peps.peps_back.services.AudioJobPublisher audioJobPublisher;
-
-    /**
-     * NOTE: Additional Redis streams and workers can be added to this controller if needed for
-     * other asynchronous tasks. However, currently, only the sound upload process is implemented
-     * with this worker-based pattern because it's significantly heavier (I/O and binary processing)
-     * than other metadata operations.
-     */
-
-    /**
-     * Uploads a sound file.
-     * <p>
-     * This version uses the asynchronous Redis pipeline (Pipeline 1).
-     * The file metadata is saved to the database immediately, and a job is queued
-     * in Redis for workers to handle the binary storage (MinIO) and path update.
-     *
-     * @param name  logical sound name
-     * @param type  sound category/type
-     * @param file  binary multipart file
-     * @param role  optional owner role used for profile isolation
-     * @param login optional user login for permission checks and auditing
-     * @return 202 Accepted with Sound metadata
+     * @param file            uploaded audio file
+     * @param name            optional display name (defaults to original filename without extension)
+     * @param soundType       semantic category (defaults to {@code AMBIENT})
+     * @param durationSeconds optional duration in seconds
+     * @param request         current HTTP request carrying JWT security attributes
+     * @return {@code 202 Accepted} with {@link SoundDTO} representing the queued audio
      */
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<?> uploadSound(
-            @RequestParam("name") String name,
-            @RequestParam("type") String type,
+    public ResponseEntity<SoundDTO> uploadSound(
             @RequestParam("file") MultipartFile file,
-            @RequestParam(value = "role", required = false) String role,
-            @RequestHeader(value = "X-User-Login", required = false) String login) {
-
-        if (login != null) {
-            User user = userRepository.findByLogin(login).orElse(null);
-            if (user != null && !"admin".equals(user.getRole()) && "viewer".equals(user.getPermission())) {
-                Map<String, String> error = new HashMap<>();
-                error.put("error", "Access denied: Viewer permission only.");
-                return ResponseEntity.status(403).body(error);
-            }
-        }
+            @RequestParam(value = "name", required = false) String name,
+            @RequestParam(value = "soundType", defaultValue = "AMBIENT") String soundType,
+            @RequestParam(value = "durationSeconds", required = false) Integer durationSeconds,
+            HttpServletRequest request) {
+        Integer actorUserId = requireEditorRole(request);
 
         if (file == null || file.isEmpty()) {
-            Map<String, String> error = new HashMap<>();
-            error.put("error", "The file is empty or missing");
-            return ResponseEntity.badRequest().body(error);
+            throw new IllegalArgumentException("Uploaded audio file must not be empty.");
         }
 
-        if (name == null || name.trim().isEmpty()) {
-            Map<String, String> error = new HashMap<>();
-            error.put("error", "Name is required");
-            return ResponseEntity.badRequest().body(error);
-        }
+        String originalFilename = file.getOriginalFilename();
+        String extension = extractExtension(originalFilename);
+        String resolvedName = (name != null && !name.isBlank())
+                ? name.trim()
+                : stripExtension(originalFilename);
 
-        if (type == null || type.trim().isEmpty()) {
-            Map<String, String> error = new HashMap<>();
-            error.put("error", "Type is required");
-            return ResponseEntity.badRequest().body(error);
-        }
-
+        byte[] fileBytes;
         try {
-            String originalFileName = file.getOriginalFilename();
-            if (originalFileName == null || !originalFileName.contains(".")) {
-                Map<String, String> error = new HashMap<>();
-                error.put("error", "Invalid filename");
-                return ResponseEntity.badRequest().body(error);
-            }
-
-            String extension = originalFileName.substring(originalFileName.lastIndexOf(".") + 1).toLowerCase();
-            if (!extension.matches("mp3|wav|ogg|m4a")) {
-                Map<String, String> error = new HashMap<>();
-                error.put("error", "Unsupported file format. Use mp3, wav, ogg or m4a");
-                return ResponseEntity.badRequest().body(error);
-            }
-
-            // 1. Create and persist Sound entity (without path yet)
-            Sound sound = new Sound();
-            sound.setNom(name);
-            sound.setTypeSon(type);
-            sound.setExtension(extension);
-            sound.setChemin(null); // Will be updated by StorageWorker
-
-            if (role != null && !role.isEmpty()) {
-                sound.setOwnerRole(role.toLowerCase());
-            }
-
-            sound = soundRepository.save(sound);
-            Integer soundId = sound.getIdsound();
-
-            // 2. Prepare and publish Redis Job (Pipeline 1)
-            String jobId = java.util.UUID.randomUUID().toString();
-            String audioBase64 = java.util.Base64.getEncoder().encodeToString(file.getBytes());
-            String contentType = getContentType(extension);
-
-            Map<String, String> payload = new HashMap<>();
-            payload.put("jobId", jobId);
-            payload.put("soundId", soundId.toString());
-            payload.put("soundName", name);
-            payload.put("audioBase64", audioBase64);
-            payload.put("contentType", contentType);
-
-            audioJobPublisher.publishUploadJob(payload);
-            
-            LOGGER.info("Sound upload job published to Redis for sound '{}' (ID: {}, JobID: {})", name, soundId, jobId);
-
-            // 3. Audit Log
-            String newValue = String.format(
-                    "{\"name\":\"%s\",\"type\":\"%s\",\"extension\":\"%s\",\"jobId\":\"%s\"}",
-                    sound.getNom(), sound.getTypeSon(), sound.getExtension(), jobId);
-            String userLogin = (login != null) ? login : "unknown";
-            auditService.log("CREATE_ASYNC", "sound", soundId, sound.getNom(),
-                    sound.getOwnerRole(), userLogin, null, newValue, "Upload de fichier son");
-
-            SoundDTO dto = new SoundDTO(soundId, sound.getNom(), sound.getTypeSon(), sound.getExtension());
-            return ResponseEntity.status(HttpStatus.ACCEPTED).body(dto);
-
-        } catch (IOException e) {
-            LOGGER.error("IOException during async upload trigger: {}", e.getMessage());
-            Map<String, String> error = new HashMap<>();
-            error.put("error", "Error reading file content: " + e.getMessage());
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(error);
-        } catch (Exception e) {
-            LOGGER.error("Exception during async upload trigger: {}", e.getMessage());
-            Map<String, String> error = new HashMap<>();
-            error.put("error", "Unexpected error: " + e.getMessage());
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(error);
+            fileBytes = file.getBytes();
+        } catch (IOException ex) {
+            throw new IllegalArgumentException("Unable to read uploaded audio file bytes.", ex);
         }
+
+        Sound created = soundService.registerNewSound(
+                resolvedName,
+                soundType,
+                extension,
+                durationSeconds,
+                fileBytes
+        );
+
+        auditService.logEntityAction(
+                actorUserId,
+                "UPLOAD",
+                "Sound",
+                created.getSoundId(),
+                "Queued sound '" + created.getName() + "' (" + extension + ") for async storage"
+        );
+
+        LOGGER.info("User {} uploaded sound '{}' (ID: {})",
+                actorUserId, created.getName(), created.getSoundId());
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(SoundDTO.fromEntity(created));
     }
 
     /**
-     * Updates sound metadata for an existing sound.
+     * Requests asynchronous audio transcoding (16 kHz Mono WAV) for ESP32 device playback.
      *
-     * @param id       sound identifier
-     * @param soundDTO payload carrying updated metadata
-     * @param login    optional user login for permission checks and auditing
-     * @return updated sound DTO or an error payload
+     * @param id      sound identifier
+     * @param request current HTTP request carrying JWT security attributes
+     * @return {@code 202 Accepted} with Redis preparation {@code jobId}
      */
-    @PutMapping("/{id}")
-    public ResponseEntity<?> updateSound(@PathVariable Integer id, @RequestBody SoundDTO soundDTO,
-            @RequestHeader(value = "X-User-Login", required = false) String login) {
-
-        if (login != null) {
-            User user = userRepository.findByLogin(login).orElse(null);
-            if (user != null && !"admin".equals(user.getRole()) && "viewer".equals(user.getPermission())) {
-                Map<String, String> error = new HashMap<>();
-                error.put("error", "Access denied: Viewer permission only.");
-                return ResponseEntity.status(403).body(error);
-            }
-        }
-
-        Sound sound = soundRepository.findById(id).orElse(null);
-        if (sound == null) {
-            Map<String, String> error = new HashMap<>();
-            error.put("error", "Sound not found");
-            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error);
-        }
-
-        if (soundDTO.getName() == null || soundDTO.getName().trim().isEmpty()) {
-            Map<String, String> error = new HashMap<>();
-            error.put("error", "Name is required");
-            return ResponseEntity.badRequest().body(error);
-        }
-
-        if (soundDTO.getType() == null || soundDTO.getType().trim().isEmpty()) {
-            Map<String, String> error = new HashMap<>();
-            error.put("error", "Type is required");
-            return ResponseEntity.badRequest().body(error);
-        }
-
-        String oldValue = String.format(
-                "{\"name\":\"%s\",\"type\":\"%s\"}",
-                sound.getNom(), sound.getTypeSon());
-
-        sound.setNom(soundDTO.getName());
-        sound.setTypeSon(soundDTO.getType());
-
-        try {
-            sound = soundRepository.save(sound);
-
-            String newValue = String.format(
-                    "{\"name\":\"%s\",\"type\":\"%s\"}",
-                    sound.getNom(), sound.getTypeSon());
-            String userLogin = (login != null) ? login : "unknown";
-            auditService.log("UPDATE", "sound", sound.getIdsound(), sound.getNom(),
-                    sound.getOwnerRole(), userLogin, oldValue, newValue, "Modification du son");
-
-            SoundDTO responseDTO = new SoundDTO(sound.getIdsound(), sound.getNom(), sound.getTypeSon(),
-                    sound.getExtension());
-            return ResponseEntity.ok(responseDTO);
-
-        } catch (javax.persistence.OptimisticLockException e) {
-            Map<String, String> error = new HashMap<>();
-            error.put("error", "Modification conflict: sound was updated by another user.");
-            return ResponseEntity.status(409).body(error);
-        }
+    @PostMapping("/{id}/prepare")
+    public ResponseEntity<Map<String, Object>> prepareAudioForDevice(
+            @PathVariable("id") Integer id,
+            HttpServletRequest request) {
+        requireEditorRole(request);
+        String jobId = soundService.requestDeviceAudioPreparation(id);
+        return ResponseEntity.status(HttpStatus.ACCEPTED)
+                .body(Map.of("jobId", jobId, "soundId", id));
     }
 
     /**
-     * Deletes a sound metadata record and its backing object storage file when
-     * available.
+     * Deletes a sound from both MinIO object storage and PostgreSQL.
      *
-     * @param id    sound identifier
-     * @param login optional user login for permission checks and auditing
-     * @return confirmation payload or an error response
+     * @param id      sound identifier
+     * @param request current HTTP request carrying JWT security attributes
+     * @return {@code 204 No Content}
      */
     @DeleteMapping("/{id}")
-    public ResponseEntity<?> deleteSound(@PathVariable Integer id,
-            @RequestHeader(value = "X-User-Login", required = false) String login) {
+    public ResponseEntity<Void> deleteSound(
+            @PathVariable("id") Integer id,
+            HttpServletRequest request) {
+        Integer actorUserId = requireEditorRole(request);
 
-        if (login != null) {
-            User user = userRepository.findByLogin(login).orElse(null);
-            if (user != null && !"admin".equals(user.getRole()) && "viewer".equals(user.getPermission())) {
-                Map<String, String> error = new HashMap<>();
-                error.put("error", "Access denied: Viewer permission only.");
-                return ResponseEntity.status(403).body(error);
-            }
+        soundService.deleteSound(id);
+        auditService.logEntityAction(
+                actorUserId,
+                "DELETE",
+                "Sound",
+                id,
+                "Deleted sound ID " + id
+        );
+
+        LOGGER.info("User {} deleted sound ID {}", actorUserId, id);
+        return ResponseEntity.noContent().build();
+    }
+
+    private void requireAuthenticatedUser(HttpServletRequest request) {
+        Object userIdAttr = request.getAttribute("userId");
+        Object roleAttr = request.getAttribute("role");
+        if (!(userIdAttr instanceof Number) || roleAttr == null) {
+            throw new InsufficientAuthenticationException("Authentication required to access sounds.");
         }
+    }
 
-        Sound sound = soundRepository.findById(id).orElse(null);
-        if (sound == null) {
-            Map<String, String> error = new HashMap<>();
-            error.put("error", "Sound not found");
-            return ResponseEntity.notFound().build();
+    private Integer requireEditorRole(HttpServletRequest request) {
+        Object userIdAttr = request.getAttribute("userId");
+        Object roleAttr = request.getAttribute("role");
+        if (!(userIdAttr instanceof Number) || roleAttr == null) {
+            throw new InsufficientAuthenticationException("Authentication required to manage sounds.");
         }
-
-        String oldValue = String.format(
-                "{\"name\":\"%s\",\"type\":\"%s\",\"path\":\"%s\"}",
-                sound.getNom(), sound.getTypeSon(), sound.getChemin());
-        String userLogin = (login != null) ? login : "unknown";
-        auditService.log("DELETE", "sound", id, sound.getNom(),
-                sound.getOwnerRole(), userLogin, oldValue, null, "Suppression du son");
-
-        if (sound.getChemin() != null && !sound.getChemin().isEmpty()) {
-            try {
-                minioStorageService.deleteSound(sound.getChemin());
-                LOGGER.info("Deleted MinIO object: {}", sound.getChemin());
-            } catch (Exception e) {
-                LOGGER.error("Error deleting MinIO object {}: {}", sound.getChemin(), e.getMessage());
-            }
+        String role = roleAttr.toString();
+        if (!UserService.ROLE_ADMIN.equals(role) && !UserService.ROLE_SOIGNEUR.equals(role)) {
+            throw new AccessDeniedException(
+                    "Access denied: administrator or caretaker privileges required.");
         }
+        return ((Number) userIdAttr).intValue();
+    }
 
-        soundRepository.delete(sound);
+    private String extractExtension(String filename) {
+        if (filename == null || !filename.contains(".")) {
+            throw new IllegalArgumentException("Uploaded file must include a valid audio extension.");
+        }
+        String ext = filename.substring(filename.lastIndexOf('.') + 1).trim().toLowerCase();
+        if (ext.isEmpty()) {
+            throw new IllegalArgumentException("Uploaded file extension must not be empty.");
+        }
+        return ext;
+    }
 
-        Map<String, String> response = new HashMap<>();
-        response.put("message", "Sound deleted successfully");
-        return ResponseEntity.ok(response);
+    private String stripExtension(String filename) {
+        if (filename == null || filename.isBlank()) {
+            return "unnamed_sound";
+        }
+        int dotIndex = filename.lastIndexOf('.');
+        return (dotIndex > 0) ? filename.substring(0, dotIndex) : filename;
+    }
+
+    private MediaType resolveAudioMediaType(String extension) {
+        if (extension == null) {
+            return MediaType.APPLICATION_OCTET_STREAM;
+        }
+        switch (extension.toLowerCase()) {
+            case "wav":
+                return MediaType.parseMediaType("audio/wav");
+            case "mp3":
+                return MediaType.parseMediaType("audio/mpeg");
+            case "ogg":
+                return MediaType.parseMediaType("audio/ogg");
+            case "m4a":
+                return MediaType.parseMediaType("audio/mp4");
+            default:
+                return MediaType.APPLICATION_OCTET_STREAM;
+        }
+    }
+
+    private String sanitizeFilename(String name, String extension) {
+        String base = (name == null || name.isBlank()) ? "audio" : name.replaceAll("[^a-zA-Z0-9._-]", "_");
+        String ext = (extension == null || extension.isBlank()) ? "bin" : extension.toLowerCase();
+        return base + "." + ext;
     }
 }
