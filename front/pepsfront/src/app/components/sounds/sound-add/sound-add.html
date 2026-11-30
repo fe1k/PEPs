@@ -7,17 +7,6 @@
     <mat-card-content>
       <form class="sound-form">
         
-        @if (isAdmin()) {
-          <mat-form-field appearance="outline" class="full-width">
-            <mat-label>Assigner à quel profil animal</mat-label>
-            <mat-select [(ngModel)]="selectedRole" name="targetRole" required>
-              @for (profile of profiles; track profile.role) {
-                <mat-option [value]="profile.role">{{profile.name}}</mat-option>
-              }
-            </mat-select>
-          </mat-form-field>
-        }
-
         <mat-form-field appearance="outline" class="full-width">
           <mat-label>Nom du son</mat-label>
           <input matInput [value]="newSound().name" 
@@ -27,13 +16,12 @@
 
         <mat-form-field appearance="outline" class="full-width">
           <mat-label>Type</mat-label>
-          <mat-select [value]="newSound().type" 
-                      (selectionChange)="updateSoundType($event.value)" 
+          <mat-select [value]="newSound().soundType"
+                      (selectionChange)="updateSoundType($event.value)"
                       name="soundType">
-            <mat-option value="Vocal">Vocal</mat-option>
-            <mat-option value="Ambiance">Ambiance</mat-option>
-            <mat-option value="Naturel">Naturel</mat-option>
-            <mat-option value="Autre">Autre</mat-option>
+            @for (soundType of soundTypes; track soundType) {
+            <mat-option [value]="soundType">{{ soundType }}</mat-option>
+            }
           </mat-select>
         </mat-form-field>
 
@@ -47,7 +35,9 @@
               Choisir un fichier
             </button>
             @if (newSound().file) {
-              <span class="file-name">{{ newSound().file?.name }}</span>
+              <span class="file-name">{{ newSound().file?.name }}
+                @if (newSound().durationSeconds != null) { ({{ newSound().durationSeconds }} s) }
+              </span>
             } @else {
               <span class="file-placeholder">Aucun fichier choisi</span>
             }

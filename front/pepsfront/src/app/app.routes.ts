@@ -5,10 +5,11 @@
  * Route access levels:
  * - Public:     /login
  * - Protected:  all other routes (authGuard)
- * - Admin only: /users, /audit-logs, /archive (authGuard + adminGuard)
+ * - Admin only: /users, /audit-logs (authGuard + adminGuard)
  *
- * Data filtering by role (aras, dauphin, etc.) is handled at the API level,
- * not at the route level — all authenticated non-admin users see the same routes.
+ * Data scoping by supervised species is enforced by the backend, not at the route
+ * level — all authenticated non-admin users see the same routes. Write actions are
+ * hidden in the UI for ROLE_CHERCHEUR (read-only) and rejected by the backend.
  */
 import { Routes } from '@angular/router';
 import { authGuard } from './guards/auth.guard';
@@ -38,11 +39,6 @@ export const routes: Routes = [
         loadComponent: () => import('./components/modules/modules-list/modules-list').then(m => m.ModulesList),
     },
     {
-        path: 'modules/new',
-        canActivate: [authGuard],
-        loadComponent: () => import('./components/modules/module-form/module-form').then(m => m.ModuleForm),
-    },
-    {
         path: 'modules/:id',
         canActivate: [authGuard],
         loadComponent: () => import('./components/modules/module-detail/module-detail').then(m => m.ModuleDetail),
@@ -51,6 +47,11 @@ export const routes: Routes = [
         path: 'sounds',
         canActivate: [authGuard],
         loadComponent: () => import('./components/sounds/sounds').then(m => m.Sounds),
+    },
+    {
+        path: 'exports',
+        canActivate: [authGuard],
+        loadComponent: () => import('./components/exports/exports').then(m => m.Exports),
     },
     {
         path: 'account',
@@ -68,11 +69,6 @@ export const routes: Routes = [
         path: 'audit-logs',
         canActivate: [authGuard, adminGuard],
         loadComponent: () => import('./components/audit-logs/audit-logs').then(m => m.AuditLogsComponent),
-    },
-    {
-        path: 'archive',
-        canActivate: [authGuard, adminGuard],
-        loadComponent: () => import('./components/archive/archive').then(m => m.ArchiveComponent),
     },
 
     // Redirects

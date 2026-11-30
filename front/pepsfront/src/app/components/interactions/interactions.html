@@ -2,19 +2,20 @@
   <mat-card>
     <mat-card-header>
       <div class="filters-container">
-        <!-- Admin Profile Filter -->
-        @if (isAdmin()) {
+        <!-- Species Filter -->
+        @if (speciesOptions().length > 1) {
         <mat-form-field appearance="outline" class="profile-select">
-          <mat-label>Filtrer par profil</mat-label>
-          <mat-select [ngModel]="selectedRole" (ngModelChange)="onProfileChange($event)">
-            @for (profile of profiles; track $index) {
-            <mat-option [value]="profile.role">{{profile.name}}</mat-option>
+          <mat-label>Filtrer par espèce</mat-label>
+          <mat-select [ngModel]="selectedSpeciesId" (ngModelChange)="onSpeciesChange($event)">
+            <mat-option [value]="null">Toutes les espèces</mat-option>
+            @for (species of speciesOptions(); track species.speciesId) {
+            <mat-option [value]="species.speciesId">{{ species.name }}</mat-option>
             }
           </mat-select>
         </mat-form-field>
         }
 
-        <mat-radio-group [(ngModel)]="filter" (ngModelChange)="setFilter($event)">
+        <mat-radio-group [ngModel]="filter()" (ngModelChange)="setFilter($event)">
           <mat-radio-button value="all" checked>Toutes</mat-radio-button>
           <mat-radio-button value="today">Aujourd'hui</mat-radio-button>
           <mat-radio-button value="yesterday">Hier</mat-radio-button>
@@ -39,17 +40,27 @@
         <!-- Colonne Date/Heure -->
         <ng-container matColumnDef="date">
           <th mat-header-cell *matHeaderCellDef> Date/Heure </th>
-          <td mat-cell *matCellDef="let item"> {{item.date}} </td>
+          <td mat-cell *matCellDef="let item"> {{ formatDateTime(item.triggeredAt) }} </td>
+        </ng-container>
+        <!-- Colonne Espèce -->
+        <ng-container matColumnDef="species">
+          <th mat-header-cell *matHeaderCellDef> Espèce </th>
+          <td mat-cell *matCellDef="let item"> {{ item.speciesName ?? '—' }} </td>
         </ng-container>
         <!-- Colonne Module -->
         <ng-container matColumnDef="module">
           <th mat-header-cell *matHeaderCellDef> Module </th>
-          <td mat-cell *matCellDef="let item"> {{item.module}} </td>
+          <td mat-cell *matCellDef="let item"> {{ item.moduleName ?? '—' }} </td>
+        </ng-container>
+        <!-- Colonne Son -->
+        <ng-container matColumnDef="sound">
+          <th mat-header-cell *matHeaderCellDef> Son </th>
+          <td mat-cell *matCellDef="let item"> {{ item.soundName ?? '—' }} </td>
         </ng-container>
         <!-- Colonne Type -->
         <ng-container matColumnDef="type">
           <th mat-header-cell *matHeaderCellDef> Type </th>
-          <td mat-cell *matCellDef="let item"> {{item.type}} </td>
+          <td mat-cell *matCellDef="let item"> {{ item.interactionType }} </td>
         </ng-container>
         <tr mat-header-row *matHeaderRowDef="displayedColumns"></tr>
         <tr mat-row *matRowDef="let row; columns: displayedColumns;"></tr>

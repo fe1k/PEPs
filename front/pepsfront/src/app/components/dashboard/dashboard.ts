@@ -2,9 +2,9 @@
  * @author BOUNOUA Ilyas, VAZEILLE Clément, Anas EL HOUDI
  * @description This file contains the logic for the dashboard component, which displays statistics and daily data.
  * 
- * Multi-profile system:
- * - Admin can filter by role using dropdown
- * - Regular users see only their own data
+ * Species scoping:
+ * - Users supervising several species (and admins, who see all of them) can filter by species
+ * - The backend restricts results to the user's supervised species
  */
 import { Component, OnInit, signal, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -29,15 +29,11 @@ export class Dashboard implements OnInit {
   private readonly api = inject(ApiService);
   private readonly authService = inject(AuthService);
 
-  readonly isAdmin = this.authService.isAdmin;
+  /** Species the user can see (admins receive every species). */
+  readonly speciesOptions = this.authService.supervisedSpecies;
 
-  // Admin Filter: role name or empty for all (regular property for ngModel binding)
-  selectedRole = '';
-
-  // Profiles for dropdown - loaded from DB
-  profiles: { role: string; name: string }[] = [
-    { role: '', name: 'Tous les profils' }
-  ];
+  // Species filter: null = all visible species (regular property for ngModel binding)
+  selectedSpeciesId: number | null = null;
 
   stats = signal<StatCard>({
     totalInteractions: 0,
@@ -64,16 +60,6 @@ export class Dashboard implements OnInit {
   chartLabel = 'Utilisations du jour';
 
   ngOnInit() {
-    // Load available roles for admin filter
-    if (this.isAdmin()) {
-      this.api.getRoles().subscribe({
-        next: (roles) => {
-          this.profiles = [{ role: '', name: 'Tous les profils' }];
-          roles.forEach(r => this.profiles.push({ role: r, name: r.charAt(0).toUpperCase() + r.slice(1) }));
-        },
-        error: (err) => console.error('Error loading roles:', err)
-      });
-    }
     this.loadData();
   }
 
@@ -142,13 +128,12 @@ export class Dashboard implements OnInit {
   }
 
   loadData() {
-    // Admin uses selectedRole, regular users use their own role via api.ts
-    const filterRole = this.isAdmin() ? (this.selectedRole || undefined) : undefined;
+    const speciesId = this.selectedSpeciesId;
     const { start, end } = this.getPeriodDates();
 
     this.updateLabels();
 
-    this.api.getDashboardStats(filterRole, start, end).subscribe({
+    this.api.getDashboardStats(speciesId, start, end).subscribe({
       next: (data) => this.stats.set(data),
       error: (err) => {
         console.error('Error loading dashboard:', err);
@@ -160,7 +145,7 @@ export class Dashboard implements OnInit {
       }
     });
 
-    this.api.getDailyStats(filterRole, start, end).subscribe({
+    this.api.getDailyStats(speciesId, start, end).subscribe({
       next: (data) => {
         this.dailyChartData.set(data);
         this.visibleWeekIndex = 0;
@@ -169,8 +154,8 @@ export class Dashboard implements OnInit {
     });
   }
 
-  onProfileChange(role: string) {
-    this.selectedRole = role;
+  onSpeciesChange(speciesId: number | null) {
+    this.selectedSpeciesId = speciesId;
     this.loadData();
   }
 

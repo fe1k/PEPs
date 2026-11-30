@@ -1,44 +1,50 @@
 <div class="page-content">
   <div class="modules-header">
 
-    <!-- Admin Profile Filter -->
-    @if (isAdmin()) {
+    <!-- Species Filter -->
+    @if (speciesOptions().length > 1) {
     <mat-form-field appearance="outline" class="profile-select">
-      <mat-label>Filtrer par profil</mat-label>
-      <mat-select [ngModel]="selectedRole" (ngModelChange)="onProfileChange($event)">
-        @for (profile of profiles; track $index) {
-        <mat-option [value]="profile.role">{{profile.name}}</mat-option>
+      <mat-label>Filtrer par espèce</mat-label>
+      <mat-select [ngModel]="selectedSpeciesId" (ngModelChange)="onSpeciesChange($event)">
+        <mat-option [value]="null">Toutes les espèces</mat-option>
+        @for (species of speciesOptions(); track species.speciesId) {
+        <mat-option [value]="species.speciesId">{{ species.name }}</mat-option>
         }
       </mat-select>
     </mat-form-field>
     }
 
-    @if (canEdit()) {
-    <button mat-raised-button color="primary" (click)="onAddClick()">
-      <mat-icon>add</mat-icon>
-      Ajouter un module
+    <button mat-button (click)="refreshData()">
+      <mat-icon>refresh</mat-icon>
+      Actualiser
     </button>
-    }
   </div>
   <div class="modules-grid">
-    @for (module of modules(); track module.id) {
+    @for (module of modules(); track module.moduleId) {
     <mat-card class="module-card" tabindex="0" (click)="onModuleClick(module)" (keydown)="onModuleKeydown($event, module)">
       <mat-card-header>
-        <mat-icon mat-card-avatar [class]="module.status === 'Actif' ? 'icon-active' : 'icon-inactive'">
+        <mat-icon mat-card-avatar [class]="module.status === 'ONLINE' ? 'icon-active' : 'icon-inactive'">
           developer_board
         </mat-icon>
         <mat-card-title>{{ module.name }}</mat-card-title>
-        <mat-card-subtitle>{{ module.location }}</mat-card-subtitle>
+        <mat-card-subtitle>{{ module.speciesName ?? 'Aucune espèce' }}</mat-card-subtitle>
       </mat-card-header>
       <mat-card-content>
-        <p><strong>IP:</strong> {{ module.ip }}</p>
-        <p><strong>Statut:</strong>
-          <span [class]="module.status === 'Actif' ? 'status-active' : 'status-inactive'">
-            {{ module.status }}
+        <p><strong>IP :</strong> {{ module.ipAddress ?? '—' }}</p>
+        <p><strong>Statut :</strong>
+          <span [class]="module.status === 'ONLINE' ? 'status-active' : 'status-inactive'">
+            {{ statusLabels[module.status] ?? module.status }}
           </span>
+          @if (module.isActive === false) { <span class="status-inactive">(désactivé)</span> }
         </p>
+        <p><strong>Batterie :</strong> {{ module.batteryLevel != null ? module.batteryLevel + '%' : '—' }}</p>
+        <p><strong>Mode :</strong> {{ module.currentMode ? (modeLabels[module.currentMode] ?? module.currentMode) : '—' }}</p>
+        <p><strong>Playlist :</strong> {{ module.playlistName ?? '—' }}</p>
+        <p><strong>Dernier signal :</strong> {{ formatDateTime(module.lastSeenAt) }}</p>
       </mat-card-content>
     </mat-card>
+    } @empty {
+    <p>Aucun module à afficher.</p>
     }
   </div>
 </div>

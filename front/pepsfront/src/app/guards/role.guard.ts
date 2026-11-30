@@ -4,7 +4,7 @@
  * Roles in PEPs are dynamic strings (admin, aras, dauphin, or any future role created by admin).
  *
  * Usage in routes:
- *   canActivate: [authGuard, roleGuard(['dauphin', 'aras'])]
+ *   canActivate: [authGuard, roleGuard(['ROLE_ADMIN', 'ROLE_SOIGNEUR'])]
  */
 import { inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';

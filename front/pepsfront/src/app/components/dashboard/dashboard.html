@@ -1,14 +1,15 @@
 <div class="page-content dashboard-page">
 
   <div class="dashboard-controls">
-    <!-- Admin Profile Filter -->
-    @if (isAdmin()) {
+    <!-- Species Filter (only useful when more than one species is visible) -->
+    @if (speciesOptions().length > 1) {
     <div class="dashboard-filter">
       <mat-form-field appearance="outline" class="profile-select">
-        <mat-label>Filtrer par profil</mat-label>
-        <mat-select [ngModel]="selectedRole" (ngModelChange)="onProfileChange($event)">
-          @for (profile of profiles; track $index) {
-          <mat-option [value]="profile.role">{{profile.name}}</mat-option>
+        <mat-label>Filtrer par espèce</mat-label>
+        <mat-select [ngModel]="selectedSpeciesId" (ngModelChange)="onSpeciesChange($event)">
+          <mat-option [value]="null">Toutes les espèces</mat-option>
+          @for (species of speciesOptions(); track species.speciesId) {
+          <mat-option [value]="species.speciesId">{{ species.name }}</mat-option>
           }
         </mat-select>
       </mat-form-field>

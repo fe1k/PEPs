@@ -11,57 +11,42 @@
 <div class="page-content">
   <mat-card class="config-card">
     <mat-card-header style="margin-bottom: 20px">
-      <mat-card-title>Configuration: {{ mod.name }}</mat-card-title>
-      <mat-card-subtitle>{{ mod.location }}</mat-card-subtitle>
+      <mat-card-title>Configuration : {{ mod.name }}</mat-card-title>
+      <mat-card-subtitle>{{ mod.speciesName ?? 'Aucune espèce' }}</mat-card-subtitle>
     </mat-card-header>
     <mat-card-content>
-      <form class="config-form" #configForm="ngForm" (ngSubmit)="onSave()">
+      <div class="module-info">
+        <p><strong>Adresse IP :</strong> {{ mod.ipAddress ?? '—' }}</p>
+        <p><strong>Statut :</strong> {{ statusLabels[mod.status] ?? mod.status }}
+          @if (mod.isActive === false) { (désactivé) }
+        </p>
+        <p><strong>Batterie :</strong> {{ mod.batteryLevel != null ? mod.batteryLevel + '%' : '—' }}</p>
+        <p><strong>Playlist :</strong> {{ mod.playlistName ?? '—' }}</p>
+        <p><strong>Dernier signal :</strong> {{ formatDateTime(mod.lastSeenAt) }}</p>
+      </div>
 
-        <!-- Name -->
-        <mat-form-field appearance="outline">
-          <mat-label>Nom du module</mat-label>
-          <input matInput [(ngModel)]="mod.name" name="name" required [disabled]="!canEdit()">
-        </mat-form-field>
-
-        <!-- IP -->
-        <mat-form-field appearance="outline">
-          <mat-label>Adresse IP</mat-label>
-          <input matInput [(ngModel)]="mod.ip" name="ip" required [disabled]="!canEdit()">
-        </mat-form-field>
-
-        <!-- Active -->
-        <mat-slide-toggle [(ngModel)]="mod.config.actif" name="actif" color="primary" [disabled]="!canEdit()">
-          Module Actif
-        </mat-slide-toggle>
-
+      <form class="config-form" (ngSubmit)="onSave()">
         <!-- Volume -->
         <mat-label>Volume</mat-label>
         <mat-slider min="0" max="100" step="1" discrete [displayWith]="formatVolumeLabel" [disabled]="!canEdit()">
-          <input matSliderThumb [(ngModel)]="mod.config.volume" name="volume" [disabled]="!canEdit()">
+          <input matSliderThumb [(ngModel)]="volume" name="volume">
         </mat-slider>
 
         <!-- Mode -->
         <mat-form-field>
           <mat-label>Mode de fonctionnement</mat-label>
-          <mat-select [(ngModel)]="mod.config.mode" name="mode" [disabled]="!canEdit()">
-            <mat-option value="Manuel">Manuel</mat-option>
-            <mat-option value="Automatique">Automatique</mat-option>
+          <mat-select [(ngModel)]="currentMode" name="currentMode" [disabled]="!canEdit()">
+            @for (mode of modes; track mode) {
+            <mat-option [value]="mode">{{ modeLabels[mode] }}</mat-option>
+            }
           </mat-select>
         </mat-form-field>
 
-        <!-- Sound -->
-        <mat-slide-toggle [(ngModel)]="mod.config.son" name="son" color="primary" [disabled]="!canEdit()">
-          Son activé
-        </mat-slide-toggle>
-
         <mat-card-actions>
           @if (canEdit()) {
-          <button mat-flat-button color="primary" type="submit">Sauvegarder</button>
+          <button mat-flat-button color="primary" type="submit" [disabled]="isSaving()">Sauvegarder</button>
           }
           <button mat-button type="button" (click)="onCancel()">{{ canEdit() ? 'Annuler' : 'Retour' }}</button>
-          @if (canEdit()) {
-          <button mat-button color="warn" type="button" (click)="onDelete()">Supprimer</button>
-          }
         </mat-card-actions>
       </form>
     </mat-card-content>

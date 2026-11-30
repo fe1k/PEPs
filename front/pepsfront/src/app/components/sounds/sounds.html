@@ -20,35 +20,15 @@
 
     <mat-card-content>
 
-      @if (isAdmin()) {
-      <div class="profile-filter-container">
-        <mat-form-field appearance="outline" class="profile-select">
-          <mat-label>Filtrer par profil</mat-label>
-          <mat-select [ngModel]="selectedRole" (ngModelChange)="onProfileChange($event)">
-            @for (profile of profiles; track $index) {
-            <mat-option [value]="profile.role">{{profile.name}}</mat-option>
-            }
-          </mat-select>
-        </mat-form-field>
-      </div>
-      }
-
       <div class="filter-buttons">
-        <button mat-button [class.active-filter]="soundFilter() === 'all'" (click)="setSoundFilter('all')">
+        <button mat-button [class.active-filter]="soundTypeFilter() === allTypes" (click)="setSoundTypeFilter(allTypes)">
           Tous
         </button>
-        <button mat-button [class.active-filter]="soundFilter() === 'Vocal'" (click)="setSoundFilter('Vocal')">
-          Vocal
+        @for (soundType of soundTypes(); track soundType) {
+        <button mat-button [class.active-filter]="soundTypeFilter() === soundType" (click)="setSoundTypeFilter(soundType)">
+          {{ soundType }}
         </button>
-        <button mat-button [class.active-filter]="soundFilter() === 'Ambiance'" (click)="setSoundFilter('Ambiance')">
-          Ambiance
-        </button>
-        <button mat-button [class.active-filter]="soundFilter() === 'Naturel'" (click)="setSoundFilter('Naturel')">
-          Naturel
-        </button>
-        <button mat-button [class.active-filter]="soundFilter() === 'Autre'" (click)="setSoundFilter('Autre')">
-          Autre
-        </button>
+        }
       </div>
 
       @if (filteredSounds().length === 0 && sounds().length === 0) {
@@ -57,74 +37,38 @@
       <p class="no-data">Aucun son trouvé avec ce filtre.</p>
       } @else {
       <div class="sounds-list">
-        @for (sound of filteredSounds(); track sound.id) {
+        @for (sound of filteredSounds(); track sound.soundId) {
         <mat-card class="sound-item">
           <mat-card-content>
 
-            @if (editingSoundId() === sound.id) {
-            <div class="sound-edit-form">
-              <mat-form-field appearance="outline">
-                <mat-label>Nom du son</mat-label>
-                <input matInput [value]="editSoundData().name" (input)="updateEditSoundName($any($event.target).value)">
-              </mat-form-field>
-
-              <mat-form-field appearance="outline">
-                <mat-label>Type</mat-label>
-                <mat-select [value]="editSoundData().type" (selectionChange)="updateEditSoundType($event.value)">
-                  <mat-option value="Vocal">Vocal</mat-option>
-                  <mat-option value="Ambiance">Ambiance</mat-option>
-                  <mat-option value="Naturel">Naturel</mat-option>
-                  <mat-option value="Autre">Autre</mat-option>
-                </mat-select>
-              </mat-form-field>
-
-              @if (editSoundError()) {
-              <mat-error class="edit-error">{{ editSoundError() }}</mat-error>
-              }
-
-              <div class="edit-actions">
-                <button mat-raised-button color="primary" (click)="saveEditSound(sound.id)">
-                  <mat-icon>save</mat-icon>
-                  Sauvegarder
-                </button>
-                <button mat-button (click)="cancelEditSound()">
-                  Annuler
-                </button>
-              </div>
-            </div>
-
-            } @else {
             <div class="sound-info">
               <div class="sound-details">
                 <h3>{{ sound.name }}</h3>
                 <p class="sound-type">
                   <mat-icon>label</mat-icon>
-                  {{ sound.type }}
+                  {{ sound.soundType }}
                 </p>
                 <p class="sound-file">
                   <mat-icon>audiotrack</mat-icon>
-                  {{ sound.fileName }}
+                  {{ sound.extension }} · {{ formatDuration(sound.durationSeconds) }}
+                  @if (sound.ready === false) { · <em>en cours de traitement…</em> }
                 </p>
               </div>
 
               <div class="sound-actions">
-                <button mat-icon-button [color]="currentlyPlayingId() === sound.id ? 'accent' : 'primary'"
-                  (click)="playSound(sound)"
-                  matTooltip="{{ currentlyPlayingId() === sound.id ? 'Arrêter' : 'Écouter' }}">
-                  <mat-icon>{{ currentlyPlayingId() === sound.id ? 'stop' : 'play_arrow' }}</mat-icon>
+                <button mat-icon-button [color]="currentlyPlayingId() === sound.soundId ? 'accent' : 'primary'"
+                  (click)="playSound(sound)" [disabled]="sound.ready === false"
+                  matTooltip="{{ currentlyPlayingId() === sound.soundId ? 'Arrêter' : 'Écouter' }}">
+                  <mat-icon>{{ currentlyPlayingId() === sound.soundId ? 'stop' : 'play_arrow' }}</mat-icon>
                 </button>
 
                 @if (canEdit()) {
-                <button mat-icon-button (click)="startEditSound(sound)" matTooltip="Modifier">
-                  <mat-icon>edit</mat-icon>
-                </button>
                 <button mat-icon-button color="warn" (click)="deleteSound(sound)" matTooltip="Supprimer">
                   <mat-icon>delete</mat-icon>
                 </button>
                 }
               </div>
             </div>
-            }
           </mat-card-content>
         </mat-card>
         }

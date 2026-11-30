@@ -1,17 +1,27 @@
 /**
- * @author BOUNOUA Ilyas, VAZEILLE Clément, Anas EL HOUDI, Santiago Alexander RODRIGUEZ TRIANA
- * @description This file contains the ApiService, which handles all HTTP requests to the backend.
+ * @author BOUNOUA Ilyas, VAZEILLE Clément, Anas EL HOUDI, Santiago Alexander RODRIGUEZ TRIANA, María Paz MUÑOZ ESPEJO
+ * @description ApiService: all HTTP calls to the backend controller layer.
  *
- * Multi-profile system:
- * - Uses AuthService to get the logged-in user's role
- * - Passes role to endpoints to filter data by profile
+ * Data scoping is enforced server-side from the JWT cookie: non-admin users only
+ * receive data for their supervised species. The optional speciesId filters narrow
+ * the result further (admins may pass any species, other users only their own).
  */
 import { Injectable, inject } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
-import { map } from 'rxjs/operators';
-import { StatCard, Interaction, Module, DailyData, Sound, UserDTO, CreateUserDTO, UpdateUserDTO, AuditLog, ArchivePeriod, AuditArchivePeriod } from '../models/interfaces';
-import { AuthService } from './auth';
+import {
+  AuditLog,
+  CreateUserDTO,
+  DailyData,
+  Interaction,
+  Module,
+  ModuleConfigUpdate,
+  Page,
+  Sound,
+  StatCard,
+  UpdateUserDTO,
+  UserDTO,
+} from '../models/interfaces';
 import { environment } from '../../environments/environment';
 
 @Injectable({
@@ -19,311 +29,147 @@ import { environment } from '../../environments/environment';
 })
 export class ApiService {
   private readonly http = inject(HttpClient);
-  private readonly authService = inject(AuthService);
-  // private readonly BASE_URL = 'https://peps-backend.onrender.com';
-  // Fix for local development (NetBeans/Tomcat)
-  // Fix for local development (NetBeans/Tomcat)
-  private readonly BASE_URL = (environment as any).apiUrl || 'http://localhost:8080/PEPs_back';
+  private readonly baseUrl = (environment as any).apiUrl || 'http://localhost:8080/PEPs_back';
 
-  /** Options shared by all HTTP calls — sends the HttpOnly jwt cookie automatically. */
-  private readonly OPT = { withCredentials: true };
+  /** Sends the HttpOnly jwt cookie with every request. */
+  private readonly options = { withCredentials: true };
 
-  // Dashboard
-  /**
-   * Gets dashboard stats.
-   * - Regular users: stats for their own role
-   * - Admin: stats for ALL data (no role) or filtered by selected role
-   * @author Anas EL HOUDI
-   */
-  getDashboardStats(filterRole?: string, start?: string, end?: string): Observable<StatCard> {
-    const userRole = this.authService.currentUserRole();
-    const isAdmin = this.authService.isAdmin();
-
-    // Admin can filter by role, regular users always use their own role
-    let targetRole = isAdmin ? filterRole : userRole;
-
-    let params = `?role=${targetRole || ''}`; // If targetRole is undefined/empty, send empty string (backend handles this)
-    // Actually backend handles "role" param being present. If empty string passed, it might be weird.
-    // Let's stick to existing logic where we construct query string.
-
-    let queryParams: string[] = [];
-    if (targetRole) queryParams.push(`role=${targetRole}`);
-    if (start) queryParams.push(`startDate=${start}`);
-    if (end) queryParams.push(`endDate=${end}`);
-
-    const queryString = queryParams.length > 0 ? `?${queryParams.join('&')}` : '';
-
-    return this.http.get<StatCard>(`${this.BASE_URL}/dashboard${queryString}`, this.OPT);
+  /** Builds HttpParams, skipping null/undefined/empty values. */
+  private buildParams(values: Record<string, string | number | null | undefined>): HttpParams {
+    let params = new HttpParams();
+    for (const [key, value] of Object.entries(values)) {
+      if (value !== null && value !== undefined && value !== '') {
+        params = params.set(key, String(value));
+      }
+    }
+    return params;
   }
 
-  getDailyStats(filterRole?: string, start?: string, end?: string): Observable<DailyData[]> {
-    const userRole = this.authService.currentUserRole();
-    const isAdmin = this.authService.isAdmin();
+  /* ===================== */
+  /* Dashboard             */
+  /* ===================== */
 
-    let targetRole = isAdmin ? filterRole : userRole;
-
-    let queryParams: string[] = [];
-    if (targetRole) queryParams.push(`role=${targetRole}`);
-    if (start) queryParams.push(`startDate=${start}`);
-    if (end) queryParams.push(`endDate=${end}`);
-
-    const queryString = queryParams.length > 0 ? `?${queryParams.join('&')}` : '';
-
-    return this.http.get<DailyData[]>(`${this.BASE_URL}/daily-stats${queryString}`, this.OPT);
+  /** @param startDate / endDate LocalDateTime ISO strings (YYYY-MM-DDTHH:mm:ss) */
+  getDashboardStats(speciesId?: number | null, startDate?: string, endDate?: string): Observable<StatCard> {
+    const params = this.buildParams({ speciesId, startDate, endDate });
+    return this.http.get<StatCard>(`${this.baseUrl}/dashboard`, { ...this.options, params });
   }
 
-  // Interactions
-  getInteractions(filterRole?: string): Observable<Interaction[]> {
-    const userRole = this.authService.currentUserRole();
-    const isAdmin = this.authService.isAdmin();
-
-    let targetRole = isAdmin ? filterRole : userRole;
-    const params = targetRole ? `?role=${targetRole}` : '';
-
-    return this.http.get<any[]>(`${this.BASE_URL}/interactions${params}`, this.OPT).pipe(
-      map(data => data.map(i => ({
-        id: i.id,
-        date: new Date(i.date).toISOString().replace('T', ' ').substring(0, 19),
-        module: i.module,
-        type: i.type
-      })))
-    );
+  getDailyStats(speciesId?: number | null, startDate?: string, endDate?: string): Observable<DailyData[]> {
+    const params = this.buildParams({ speciesId, startDate, endDate });
+    return this.http.get<DailyData[]>(`${this.baseUrl}/daily-stats`, { ...this.options, params });
   }
 
-  // Modules
-  getModules(filterRole?: string): Observable<Module[]> {
-    const userRole = this.authService.currentUserRole();
-    const isAdmin = this.authService.isAdmin();
+  /* ===================== */
+  /* Interactions          */
+  /* ===================== */
 
-    let targetRole = isAdmin ? filterRole : userRole;
-    const params = targetRole ? `?role=${targetRole}` : '';
+  /** Paginated interactions visible to the current user. */
+  getInteractions(page = 0, size = 20): Observable<Page<Interaction>> {
+    const params = this.buildParams({ page, size });
+    return this.http.get<Page<Interaction>>(`${this.baseUrl}/interactions`, { ...this.options, params });
+  }
 
-    return this.http.get<Module[]>(`${this.BASE_URL}/modules${params}`, this.OPT);
+  getInteractionsBySpecies(speciesId: number): Observable<Interaction[]> {
+    return this.http.get<Interaction[]>(`${this.baseUrl}/interactions/species/${speciesId}`, this.options);
+  }
+
+  /* ===================== */
+  /* IoT modules           */
+  /* ===================== */
+
+  getModules(speciesId?: number | null): Observable<Module[]> {
+    const params = this.buildParams({ speciesId });
+    return this.http.get<Module[]>(`${this.baseUrl}/modules`, { ...this.options, params });
   }
 
   getModuleById(id: number): Observable<Module> {
-    return this.http.get<Module>(`${this.BASE_URL}/modules/${id}`, this.OPT);
+    return this.http.get<Module>(`${this.baseUrl}/modules/${id}`, this.options);
   }
 
-  createModule(module: Omit<Module, 'id'>, overrideRole?: string): Observable<Module> {
-    const userRole = this.authService.currentUserRole();
-    const isAdmin = this.authService.isAdmin();
-    // overrideRole takes precedence (admin assigning to specific role)
-    // Otherwise: non-admin users use their own role, admin without override gets undefined
-    const ownerRole = overrideRole !== undefined ? overrideRole : (isAdmin ? undefined : userRole);
-    const params = ownerRole ? `?role=${ownerRole}` : '';
-    return this.http.post<Module>(`${this.BASE_URL}/modules${params}`, module, this.OPT);
+  /** Updates volume and playback mode (ROLE_ADMIN / ROLE_SOIGNEUR only). */
+  updateModuleConfig(id: number, config: ModuleConfigUpdate): Observable<Module> {
+    return this.http.put<Module>(`${this.baseUrl}/modules/${id}/config`, config, this.options);
   }
 
-  updateModule(id: number, module: Module): Observable<Module> {
-    return this.http.put<Module>(`${this.BASE_URL}/modules/${id}`, module, this.OPT);
+  /* ===================== */
+  /* Sounds                */
+  /* ===================== */
+
+  getSounds(soundType?: string | null): Observable<Sound[]> {
+    const params = this.buildParams({ type: soundType });
+    return this.http.get<Sound[]>(`${this.baseUrl}/sounds`, { ...this.options, params });
   }
 
-  deleteModule(id: number): Observable<void> {
-    return this.http.delete<void>(`${this.BASE_URL}/modules/${id}`, this.OPT);
-  }
-
-  // Sounds
-  getSounds(filterRole?: string): Observable<Sound[]> {
-    const userRole = this.authService.currentUserRole();
-    const isAdmin = this.authService.isAdmin();
-
-    let targetRole = isAdmin ? filterRole : userRole;
-    const params = targetRole ? `?role=${targetRole}` : '';
-    const url = `${this.BASE_URL}/sounds${params}`;
-    console.log('[API] getSounds - filterRole:', filterRole, 'targetRole:', targetRole, 'URL:', url);
-
-    return this.http.get<Sound[]>(url, this.OPT);
-  }
-
-  uploadSound(formData: FormData, overrideRole?: string): Observable<Sound> {
-    const userRole = this.authService.currentUserRole();
-    const isAdmin = this.authService.isAdmin();
-    // overrideRole takes precedence (admin assigning to specific role)
-    // Otherwise: non-admin users use their own role, admin without override gets undefined
-    const ownerRole = overrideRole !== undefined ? overrideRole : (isAdmin ? undefined : userRole);
-    const params = ownerRole ? `?role=${ownerRole}` : '';
-    return this.http.post<Sound>(`${this.BASE_URL}/sounds${params}`, formData, this.OPT);
-  }
-
-  updateSound(id: number, data: { name: string, type: string }): Observable<Sound> {
-    return this.http.put<Sound>(`${this.BASE_URL}/sounds/${id}`, data, this.OPT);
+  /**
+   * Multipart upload. Expected FormData fields: file, name, soundType, durationSeconds (optional).
+   * The backend answers 202 Accepted: the sound is stored asynchronously (ready = false until done).
+   */
+  uploadSound(formData: FormData): Observable<Sound> {
+    return this.http.post<Sound>(`${this.baseUrl}/sounds`, formData, this.options);
   }
 
   deleteSound(id: number): Observable<void> {
-    return this.http.delete<void>(`${this.BASE_URL}/sounds/${id}`, this.OPT);
+    return this.http.delete<void>(`${this.baseUrl}/sounds/${id}`, this.options);
   }
 
   getSoundFileUrl(id: number): string {
-    return `${this.BASE_URL}/sounds/${id}/file`;
+    return `${this.baseUrl}/sounds/${id}/file`;
   }
 
   /* ===================== */
-  /* Gestion Utilisateurs (Admin uniquement) */
+  /* Users (admin only)    */
   /* ===================== */
 
-  /**
-   * Liste tous les utilisateurs.
-   * Accessible uniquement aux administrateurs.
-   */
   getUsers(): Observable<UserDTO[]> {
-    return this.http.get<UserDTO[]>(`${this.BASE_URL}/users`, this.OPT);
+    return this.http.get<UserDTO[]>(`${this.baseUrl}/users`, this.options);
   }
 
-  /**
-   * Récupère les rôles distincts depuis la base de données.
-   * Pour le filtre par profil.
-   */
-  getRoles(): Observable<string[]> {
-    return this.getUsers().pipe(
-      map(users => {
-        const roles = users
-          .map(u => u.role)
-          .filter(r => r !== 'admin');
-        return [...new Set(roles)];
-      })
+  getUserById(id: number): Observable<UserDTO> {
+    return this.http.get<UserDTO>(`${this.baseUrl}/users/${id}`, this.options);
+  }
+
+  createUser(data: CreateUserDTO): Observable<UserDTO> {
+    return this.http.post<UserDTO>(`${this.baseUrl}/users`, data, this.options);
+  }
+
+  updateUser(id: number, data: UpdateUserDTO): Observable<UserDTO> {
+    return this.http.put<UserDTO>(`${this.baseUrl}/users/${id}`, data, this.options);
+  }
+
+  updateUserSpecies(id: number, speciesIds: number[]): Observable<UserDTO> {
+    return this.http.put<UserDTO>(`${this.baseUrl}/users/${id}/species`, speciesIds, this.options);
+  }
+
+  /** Admin-only password reset (no current password required by the backend). */
+  changePassword(userId: number, newPassword: string): Observable<{ message: string }> {
+    return this.http.put<{ message: string }>(
+      `${this.baseUrl}/users/${userId}/password`,
+      { newPassword },
+      this.options,
     );
   }
 
-  /**
-   * Récupère un utilisateur par son ID.
-   */
-  getUserById(id: number): Observable<UserDTO> {
-    return this.http.get<UserDTO>(`${this.BASE_URL}/users/${id}`, this.OPT);
-  }
+  /* ===================== */
+  /* Audit logs (admin)    */
+  /* ===================== */
 
-  /**
-   * Crée un nouvel utilisateur.
-   * @param data Login, password et role du nouvel utilisateur
-   */
-  createUser(data: CreateUserDTO): Observable<UserDTO> {
-    return this.http.post<UserDTO>(`${this.BASE_URL}/users`, data, this.OPT);
-  }
-
-  /**
-   * Modifie un utilisateur existant.
-   * @param id ID de l'utilisateur
-   * @param data Champs à modifier (tous optionnels)
-   */
-  updateUser(id: number, data: UpdateUserDTO): Observable<UserDTO> {
-    return this.http.put<UserDTO>(`${this.BASE_URL}/users/${id}`, data, this.OPT);
-  }
-
-  /**
-   * Supprime un utilisateur.
-   */
-  deleteUser(id: number): Observable<void> {
-    return this.http.delete<void>(`${this.BASE_URL}/users/${id}`, this.OPT);
+  getAuditLogs(userId?: number | null): Observable<AuditLog[]> {
+    const params = this.buildParams({ userId });
+    return this.http.get<AuditLog[]>(`${this.baseUrl}/audit-logs`, { ...this.options, params });
   }
 
   /* ===================== */
-  /* User Password Change */
+  /* CSV export            */
   /* ===================== */
 
-  /**
-   * Allows the user to change their own password.
-   * Requires current password for validation.
-   * @author Anas EL HOUDI
-   */
-  changePassword(userId: number, currentPassword: string, newPassword: string): Observable<any> {
-    return this.http.put<any>(`${this.BASE_URL}/users/${userId}/password`, {
-      currentPassword,
-      newPassword
-    }, this.OPT);
-  }
-
-  /* ===================== */
-  /* Audit Logs */
-  /* ===================== */
-
-  /**
-   * Gets all audit logs (admin only).
-   * Returns logs sorted by timestamp descending (most recent first).
-   * @author Anas EL HOUDI
-   */
-  getAuditLogs(): Observable<AuditLog[]> {
-    return this.http.get<AuditLog[]>(`${this.BASE_URL}/audit-logs`, this.OPT);
-  }
-
-  /**
-   * Gets audit logs filtered by entity type.
-   */
-  getAuditLogsByEntity(entityType: string): Observable<AuditLog[]> {
-    return this.http.get<AuditLog[]>(`${this.BASE_URL}/audit-logs/by-entity/${entityType}`, this.OPT);
-  }
-
-  /**
-   * Gets audit logs for a specific user.
-   */
-  getAuditLogsByUser(userLogin: string): Observable<AuditLog[]> {
-    return this.http.get<AuditLog[]>(`${this.BASE_URL}/audit-logs/by-user/${userLogin}`, this.OPT);
-  }
-
-  /* ===================== */
-  /* Archive Management (Admin only) */
-  /* ===================== */
-
-  /**
-   * Gets available archive periods (quarters older than 3 months).
-   * @author Anas EL HOUDI
-   */
-  getArchivePeriods(): Observable<ArchivePeriod[]> {
-    return this.http.get<ArchivePeriod[]>(`${this.BASE_URL}/archive/periods`, this.OPT);
-  }
-
-  /**
-   * Exports and deletes interactions for a specific period.
-   * Returns a Blob for file download.
-   * @author Anas EL HOUDI
-   */
-  exportAndDeletePeriod(periodId: string): Observable<Blob> {
-    return this.http.post(`${this.BASE_URL}/archive/export?periodId=${periodId}`, null, {
-      responseType: 'blob', withCredentials: true
-    });
-  }
-
-  /**
-   * Exports and deletes ALL archive periods.
-   * Returns a Blob for file download.
-   * @author Anas EL HOUDI
-   */
-  exportAndDeleteAllPeriods(): Observable<Blob> {
-    return this.http.post(`${this.BASE_URL}/archive/export-all`, null, {
-      responseType: 'blob', withCredentials: true
-    });
-  }
-
-  /* ===================== */
-  /* Audit Log Archive Management (Admin only) */
-  /* ===================== */
-
-  /**
-   * Gets available audit log archive periods (quarters older than 3 months).
-   * @author Anas EL HOUDI
-   */
-  getAuditArchivePeriods(): Observable<AuditArchivePeriod[]> {
-    return this.http.get<AuditArchivePeriod[]>(`${this.BASE_URL}/archive/audit-periods`, this.OPT);
-  }
-
-  /**
-   * Exports and deletes audit logs for a specific period.
-   * Returns a Blob for file download.
-   * @author Anas EL HOUDI
-   */
-  exportAndDeleteAuditPeriod(periodId: string): Observable<Blob> {
-    return this.http.post(`${this.BASE_URL}/archive/audit-export?periodId=${periodId}`, null, {
-      responseType: 'blob', withCredentials: true
-    });
-  }
-
-  /**
-   * Exports and deletes ALL audit log archive periods.
-   * Returns a Blob for file download.
-   * @author Anas EL HOUDI
-   */
-  exportAndDeleteAllAuditPeriods(): Observable<Blob> {
-    return this.http.post(`${this.BASE_URL}/archive/audit-export-all`, null, {
-      responseType: 'blob', withCredentials: true
+  /** @param start / end LocalDateTime ISO strings (YYYY-MM-DDTHH:mm:ss) */
+  exportCsv(speciesId: number, start: string, end: string): Observable<Blob> {
+    const params = this.buildParams({ speciesId, start, end });
+    return this.http.get(`${this.baseUrl}/exports/csv`, {
+      params,
+      responseType: 'blob',
+      withCredentials: true,
     });
   }
 }

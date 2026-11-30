@@ -1,26 +1,16 @@
 <mat-card class="account-card">
     <mat-card-header>
         <mat-card-title>Mon Compte</mat-card-title>
-        <mat-card-subtitle>{{ userLogin() }} - {{ userRole() }}</mat-card-subtitle>
+        <mat-card-subtitle>{{ userLogin() }} - {{ roleLabel }}</mat-card-subtitle>
     </mat-card-header>
 
     <mat-card-content>
+        <p><strong>Espèces supervisées :</strong> {{ speciesLabel }}</p>
+
         <h3>Changer le mot de passe</h3>
 
+        @if (isAdmin()) {
         <form class="password-form" (ngSubmit)="submitPasswordChange()">
-            <!-- Mot de passe actuel -->
-            <mat-form-field appearance="outline">
-                <mat-label>Mot de passe actuel</mat-label>
-                <input matInput [type]="showCurrentPassword() ? 'text' : 'password'" [ngModel]="currentPassword()"
-                    (ngModelChange)="currentPassword.set($event)" name="currentPassword"
-                    autocomplete="current-password">
-                <button mat-icon-button matSuffix type="button" (click)="toggleShowCurrentPassword()"
-                    [attr.aria-label]="showCurrentPassword() ? 'Masquer le mot de passe actuel' : 'Afficher le mot de passe actuel'">
-                    <mat-icon>{{ showCurrentPassword() ? 'visibility_off' : 'visibility' }}</mat-icon>
-                </button>
-            </mat-form-field>
-
-            <!-- Nouveau mot de passe -->
             <mat-form-field appearance="outline">
                 <mat-label>Nouveau mot de passe</mat-label>
                 <input matInput [type]="showNewPassword() ? 'text' : 'password'" [ngModel]="newPassword()"
@@ -29,10 +19,9 @@
                     [attr.aria-label]="showNewPassword() ? 'Masquer le nouveau mot de passe' : 'Afficher le nouveau mot de passe'">
                     <mat-icon>{{ showNewPassword() ? 'visibility_off' : 'visibility' }}</mat-icon>
                 </button>
-                <mat-hint>Au moins 4 caractères</mat-hint>
+                <mat-hint>Au moins {{ minPasswordLength }} caractères</mat-hint>
             </mat-form-field>
 
-            <!-- Confirmation du nouveau mot de passe -->
             <mat-form-field appearance="outline">
                 <mat-label>Confirmer le nouveau mot de passe</mat-label>
                 <input matInput [type]="showConfirmPassword() ? 'text' : 'password'" [ngModel]="confirmPassword()"
@@ -57,5 +46,8 @@
                 </button>
             </div>
         </form>
+        } @else {
+        <p>Pour changer votre mot de passe, contactez un administrateur.</p>
+        }
     </mat-card-content>
 </mat-card>

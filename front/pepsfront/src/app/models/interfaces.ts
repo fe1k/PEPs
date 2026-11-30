@@ -1,34 +1,50 @@
 /**
- * @author BOUNOUA Ilyas, VAZEILLE Clément, Anas EL HOUDI
- * @description This file contains the TypeScript interfaces used throughout the application to define data structures.
+ * @author BOUNOUA Ilyas, VAZEILLE Clément, Anas EL HOUDI, María Paz MUÑOZ ESPEJO
+ * @description TypeScript interfaces mirroring the backend DTOs (peps.peps_back.dto).
+ *
+ * Access model (controller layer):
+ * - Roles: ROLE_ADMIN, ROLE_SOIGNEUR (caretaker, read/write), ROLE_CHERCHEUR (researcher, read-only)
+ * - Non-admin users only see data for their supervised species.
  */
+
+/** LocalDateTime as serialized by Jackson: ISO string or [y, m, d, h, min, s?, nanos?] array. */
+export type ApiDateTime = string | number[] | null;
+
+export type Role = 'ROLE_ADMIN' | 'ROLE_SOIGNEUR' | 'ROLE_CHERCHEUR';
+
+export const ROLE_LABELS: Partial<Record<string, string>> = {
+  ROLE_ADMIN: 'Administrateur',
+  ROLE_SOIGNEUR: 'Soigneur',
+  ROLE_CHERCHEUR: 'Chercheur',
+};
+
+/* ===================== */
+/* Auth & species        */
+/* ===================== */
+
+export interface Species {
+  speciesId: number;
+  name: string;
+  description: string | null;
+}
+
+export interface AuthResponse {
+  authenticated: boolean;
+  userId: number;
+  login: string;
+  role: Role | string;
+  supervisedSpecies: Species[];
+  message: string;
+}
+
+/* ===================== */
+/* Dashboard             */
+/* ===================== */
+
 export interface StatCard {
   totalInteractions: number;
   activeModules: number;
   lastInteraction: string;
-}
-
-export interface Interaction {
-  id: number;
-  date: string;
-  module: string;
-  type: string;
-}
-
-export interface Module {
-  id: number;
-  name: string;
-  location: string;
-  status: 'Actif' | 'Inactif';
-  ip: string;
-  config: ModuleConfig;
-}
-
-export interface ModuleConfig {
-  volume: number;
-  mode: 'Manuel' | 'Automatique';
-  actif: boolean;
-  son: boolean;
 }
 
 export interface DailyData {
@@ -36,111 +52,167 @@ export interface DailyData {
   count: number;
 }
 
-export interface Sound {
-  id: number;
+/* ===================== */
+/* Interactions          */
+/* ===================== */
+
+export interface Interaction {
+  interactionId: number;
+  interactionType: string;
+  triggeredAt: ApiDateTime;
+  moduleId: number | null;
+  moduleName: string | null;
+  speciesId: number | null;
+  speciesName: string | null;
+  soundId: number | null;
+  soundName: string | null;
+}
+
+/** Spring Data Page<T> as serialized by Jackson. */
+export interface Page<T> {
+  content: T[];
+  totalElements: number;
+  totalPages: number;
+  number: number;
+  size: number;
+}
+
+/* ===================== */
+/* IoT modules           */
+/* ===================== */
+
+export type ModuleStatus = 'ONLINE' | 'OFFLINE' | 'ERROR';
+export type ModuleMode = 'MANUAL' | 'RANDOM' | 'PROGRAMMED' | 'SEQUENTIAL';
+
+export const MODULE_MODES: ModuleMode[] = ['MANUAL', 'RANDOM', 'PROGRAMMED', 'SEQUENTIAL'];
+
+export const MODULE_MODE_LABELS: Partial<Record<string, string>> = {
+  MANUAL: 'Manuel',
+  RANDOM: 'Aléatoire',
+  PROGRAMMED: 'Programmé',
+  SEQUENTIAL: 'Séquentiel',
+};
+
+export const MODULE_STATUS_LABELS: Partial<Record<string, string>> = {
+  ONLINE: 'En ligne',
+  OFFLINE: 'Hors ligne',
+  ERROR: 'Erreur',
+};
+
+export interface Module {
+  moduleId: number;
   name: string;
-  type: string;
+  ipAddress: string | null;
+  status: ModuleStatus | string;
+  batteryLevel: number | null;
+  volume: number | null;
+  currentMode: ModuleMode | string | null;
+  isActive: boolean | null;
+  lastSeenAt: ApiDateTime;
+  speciesId: number | null;
+  speciesName: string | null;
+  playlistId: number | null;
+  playlistName: string | null;
+}
+
+export interface ModuleConfigUpdate {
+  volume: number;
+  currentMode: ModuleMode | string;
+}
+
+/* ===================== */
+/* Sounds                */
+/* ===================== */
+
+export interface Sound {
+  soundId: number;
+  name: string;
+  soundType: string;
   extension: string;
-  fileName: string;
+  durationSeconds: number | null;
+  /** false while the async storage worker has not finished uploading to MinIO. */
+  ready: boolean | null;
+  createdAt: ApiDateTime;
 }
 
 export interface NewSound {
   name: string;
-  type: string;
+  soundType: string;
+  durationSeconds: number | null;
   file: File | null;
 }
 
-export type SoundFilter = 'all' | 'Vocal' | 'Ambiance' | 'Naturel' | 'Autre';
-export type PageType = 'dashboard' | 'interactions' | 'modules' | 'module-detail' | 'add-module' | 'sounds' | 'users' | 'account' | 'audit-logs' | 'archive';
-export type PermissionType = 'viewer' | 'editor';
-
 /* ===================== */
-/* Archive Period Interface */
+/* Users                 */
 /* ===================== */
 
-/**
- * Represents a 3-month archive period for interaction logs.
- * Used by the Archive section to display available periods for export.
- * @author Anas EL HOUDI
- */
-export interface ArchivePeriod {
-  periodId: string;       // e.g., "2025-07"
-  periodLabel: string;    // e.g., "Juillet 2025 - Septembre 2025"
-  startDate: string;
-  endDate: string;
-  interactionCount: number;
-}
-
-/**
- * Represents a 3-month archive period for audit logs.
- * Used by the Archive section to display available audit log periods for export.
- * @author Anas EL HOUDI
- */
-export interface AuditArchivePeriod {
-  periodId: string;       // e.g., "2025-07"
-  periodLabel: string;    // e.g., "Juillet 2025 - Septembre 2025"
-  startDate: string;
-  endDate: string;
-  interactionCount: number;  // Note: backend uses same field name for count
-}
-
-/* ===================== */
-/* Interfaces Utilisateurs (Système multi-profils) */
-/* ===================== */
-
-/**
- * Représente un utilisateur retourné par l'API.
- * Le password_hash n'est jamais exposé pour des raisons de sécurité.
- */
 export interface UserDTO {
-  id: number;
+  userId: number;
   login: string;
-  role: 'admin' | 'dauphin' | 'aras' | string;
-  permission: PermissionType;
-  enabled: boolean;
+  role: Role | string;
+  isActive: boolean | null;
+  createdAt: ApiDateTime;
+  updatedAt: ApiDateTime;
+  supervisedSpecies: Species[];
 }
 
-/**
- * Données pour créer un nouvel utilisateur.
- */
 export interface CreateUserDTO {
   login: string;
   password: string;
-  role: 'admin' | 'dauphin' | 'aras' | string;
-  permission: PermissionType;
+  role: Role | string;
+  isActive: boolean;
+  speciesIds: number[];
 }
 
-/**
- * Données pour modifier un utilisateur existant.
- * Tous les champs sont optionnels.
- */
 export interface UpdateUserDTO {
   login?: string;
-  password?: string;
-  role?: 'admin' | 'dauphin' | 'aras' | string;
-  permission?: PermissionType;
+  role?: Role | string;
+  isActive?: boolean;
+  speciesIds?: number[];
 }
 
 /* ===================== */
-/* Interface Journal d'Audit */
+/* Audit logs            */
 /* ===================== */
 
-/**
- * Représente une entrée du journal d'audit.
- * Trace les actions CREATE, UPDATE, DELETE effectuées via le frontend.
- */
 export interface AuditLog {
-  id: number;
-  action: 'CREATE' | 'UPDATE' | 'DELETE';
-  entityType: 'module' | 'sound' | 'user';
+  logId: number;
+  action: string;
+  entityType: string | null;
   entityId: number | null;
-  entityName: string | null;
-  entityRole: string | null;
-  userLogin: string;
-  timestamp: string;
-  oldValue: string | null;
-  newValue: string | null;
   details: string | null;
+  loggedAt: ApiDateTime;
+  userId: number | null;
+  userLogin: string | null;
 }
 
+/* ===================== */
+/* Helpers               */
+/* ===================== */
 
+/** Converts a Jackson LocalDateTime (ISO string or array) to a JS Date. */
+export function toDate(value: ApiDateTime | undefined): Date | null {
+  if (value == null) return null;
+  if (Array.isArray(value)) {
+    const [y, m, d, h = 0, min = 0, s = 0] = value;
+    return new Date(y, m - 1, d, h, min, s);
+  }
+  const date = new Date(value);
+  return isNaN(date.getTime()) ? null : date;
+}
+
+/** Formats a Jackson LocalDateTime as "YYYY-MM-DD HH:mm:ss" (local time), or '—'. */
+export function formatDateTime(value: ApiDateTime | undefined): string {
+  const d = toDate(value);
+  if (!d) return '—';
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} `
+    + `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+/** Formats a JS Date as a LocalDateTime ISO string ("YYYY-MM-DDTHH:mm:ss") for @DateTimeFormat(ISO.DATE_TIME). */
+export function toLocalIso(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T`
+    + `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}

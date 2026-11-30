@@ -29,6 +29,11 @@
         <span matListItemTitle>Sons</span>
       </mat-list-item>
 
+      <mat-list-item tabindex="0" routerLink="/exports" routerLinkActive="active" (keydown)="onMenuKeydown($event, '/exports')">
+        <mat-icon matListItemIcon>download</mat-icon>
+        <span matListItemTitle>Export</span>
+      </mat-list-item>
+
       <!-- Admin-only items — guard also enforces this at URL level -->
       @if (isAdmin()) {
       <mat-list-item tabindex="0" routerLink="/users" routerLinkActive="active" (keydown)="onMenuKeydown($event, '/users')">
@@ -39,11 +44,6 @@
       <mat-list-item tabindex="0" routerLink="/audit-logs" routerLinkActive="active" (keydown)="onMenuKeydown($event, '/audit-logs')">
         <mat-icon matListItemIcon>fact_check</mat-icon>
         <span matListItemTitle>Journal d'Audit</span>
-      </mat-list-item>
-
-      <mat-list-item tabindex="0" routerLink="/archive" routerLinkActive="active" (keydown)="onMenuKeydown($event, '/archive')">
-        <mat-icon matListItemIcon>archive</mat-icon>
-        <span matListItemTitle>Archive</span>
       </mat-list-item>
       }
 

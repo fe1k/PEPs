@@ -1,8 +1,10 @@
 /**
- * Account Component - User account management
- * Allows the user to change their password.
- * 
- * @author Anas EL HOUDI
+ * Account Component - shows the current user's profile (login, role, supervised species).
+ *
+ * Password changes go through PUT /users/{id}/password, which the backend restricts to
+ * ROLE_ADMIN: admins can change their own password here, other users must ask an admin.
+ *
+ * @author Anas EL HOUDI, María Paz MUÑOZ ESPEJO
  */
 import { Component, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -15,6 +17,9 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { ApiService } from '../../services/api';
 import { AuthService } from '../../services/auth';
+import { ROLE_LABELS } from '../../models/interfaces';
+
+const MIN_PASSWORD_LENGTH = 6;
 
 @Component({
     selector: 'app-account',
@@ -37,76 +42,66 @@ export class Account {
     private authService = inject(AuthService);
     private snackBar = inject(MatSnackBar);
 
-    // Password change form
-    currentPassword = signal('');
+    readonly minPasswordLength = MIN_PASSWORD_LENGTH;
+
     newPassword = signal('');
     confirmPassword = signal('');
 
-    // States
     isLoading = signal(false);
-    showCurrentPassword = signal(false);
     showNewPassword = signal(false);
     showConfirmPassword = signal(false);
     error = signal('');
 
-    // User information
     userLogin = this.authService.currentLogin;
     userRole = this.authService.currentRole;
+    isAdmin = this.authService.isAdmin;
+    supervisedSpecies = this.authService.supervisedSpecies;
 
-    /**
-     * Submits the password change form.
-     */
+    get roleLabel(): string {
+        return ROLE_LABELS[this.userRole()] ?? this.userRole();
+    }
+
+    get speciesLabel(): string {
+        if (this.isAdmin()) return 'Toutes les espèces';
+        const names = this.supervisedSpecies().map(s => s.name);
+        return names.length ? names.join(', ') : 'Aucune';
+    }
+
     submitPasswordChange() {
         this.error.set('');
 
-        // Validation
-        if (!this.currentPassword() || !this.newPassword() || !this.confirmPassword()) {
-            this.error.set('All fields are required');
+        if (!this.newPassword() || !this.confirmPassword()) {
+            this.error.set('Tous les champs sont obligatoires');
             return;
         }
-
-        if (this.newPassword().length < 4) {
-            this.error.set('New password must be at least 4 characters');
+        if (this.newPassword().length < MIN_PASSWORD_LENGTH) {
+            this.error.set(`Le mot de passe doit contenir au moins ${MIN_PASSWORD_LENGTH} caractères`);
             return;
         }
-
         if (this.newPassword() !== this.confirmPassword()) {
-            this.error.set('New passwords do not match');
+            this.error.set('Les mots de passe ne correspondent pas');
             return;
         }
 
         const userId = this.authService.currentUserId();
         if (!userId) {
-            this.error.set('User not logged in');
+            this.error.set('Utilisateur non connecté');
             return;
         }
 
         this.isLoading.set(true);
-
-        this.api.changePassword(userId, this.currentPassword(), this.newPassword()).subscribe({
+        this.api.changePassword(userId, this.newPassword()).subscribe({
             next: () => {
                 this.isLoading.set(false);
-                this.snackBar.open('Password changed successfully!', 'OK', { duration: 3000 });
-                // Reset form
-                this.currentPassword.set('');
+                this.snackBar.open('Mot de passe modifié avec succès', 'OK', { duration: 3000 });
                 this.newPassword.set('');
                 this.confirmPassword.set('');
             },
             error: (err) => {
                 this.isLoading.set(false);
-                if (err.status === 401) {
-                    this.error.set('Current password is incorrect');
-                } else if (err.error?.error) {
-                    this.error.set(err.error.error);
-                } else {
-                    this.error.set('Error changing password');
-                }
+                this.error.set(err.error?.message ?? 'Erreur lors du changement de mot de passe');
             }
         });
-    }
-
-    toggleShowCurrentPassword() {
-        this.showCurrentPassword.update(v => !v);
     }
 
     toggleShowNewPassword() {

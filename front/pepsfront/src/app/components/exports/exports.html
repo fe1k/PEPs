@@ -1,0 +1,42 @@
+<div class="page-content">
+  <mat-card class="export-card">
+    <mat-card-header>
+      <mat-card-title>Export des données</mat-card-title>
+      <mat-card-subtitle>Rapport CSV des données d'une espèce sur une période</mat-card-subtitle>
+    </mat-card-header>
+
+    <mat-card-content>
+      <form class="export-form" (ngSubmit)="exportCsv()">
+        <mat-form-field appearance="outline">
+          <mat-label>Espèce</mat-label>
+          <mat-select [(ngModel)]="selectedSpeciesId" name="speciesId" required>
+            @for (species of speciesOptions(); track species.speciesId) {
+            <mat-option [value]="species.speciesId">{{ species.name }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline">
+          <mat-label>Du</mat-label>
+          <input matInput type="date" [(ngModel)]="startDate" name="startDate" required>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline">
+          <mat-label>Au</mat-label>
+          <input matInput type="date" [(ngModel)]="endDate" name="endDate" required>
+        </mat-form-field>
+
+        @if (error()) {
+        <p class="export-error">{{ error() }}</p>
+        }
+
+        <div class="form-actions">
+          <button mat-raised-button color="primary" type="submit" [disabled]="isExporting()">
+            <mat-icon>download</mat-icon>
+            {{ isExporting() ? 'Export en cours...' : 'Exporter CSV' }}
+          </button>
+        </div>
+      </form>
+    </mat-card-content>
+  </mat-card>
+</div>

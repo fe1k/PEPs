@@ -1,16 +1,15 @@
 /**
- * Composant Users
- * Gestion des utilisateurs pour les administrateurs.
- * 
- * Fonctionnalités :
- * - Liste des utilisateurs avec tableau
- * - Création d'un nouvel utilisateur
- * - Modification login/password/role
- * - Suppression d'un utilisateur
- * 
- * Accessible uniquement aux utilisateurs avec role "admin"
- * 
- * @author Anas EL HOUDI
+ * Users component (admin only).
+ *
+ * Features:
+ * - User list (login, role, supervised species, active flag)
+ * - Create a user (login, password, role, active flag, supervised species)
+ * - Edit login / role / active flag / species, and reset the password
+ * - Deactivate / reactivate an account (the backend has no hard delete)
+ *
+ * Roles: ROLE_ADMIN (all species), ROLE_SOIGNEUR (read/write), ROLE_CHERCHEUR (read-only).
+ *
+ * @author Anas EL HOUDI, María Paz MUÑOZ ESPEJO
  */
 import { Component, inject, signal, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -22,10 +21,15 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
-import { MatDialogModule, MatDialog } from '@angular/material/dialog';
+import { MatSlideToggleModule } from '@angular/material/slide-toggle';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { ApiService } from '../../services/api';
-import { UserDTO, CreateUserDTO, PermissionType } from '../../models/interfaces';
+import { AuthService } from '../../services/auth';
+import { CreateUserDTO, ROLE_LABELS, Species, UpdateUserDTO, UserDTO } from '../../models/interfaces';
+
+const ROLE_ORDER = ['ROLE_ADMIN', 'ROLE_SOIGNEUR', 'ROLE_CHERCHEUR'];
+const MIN_PASSWORD_LENGTH = 6;
 
 @Component({
     selector: 'app-users',
@@ -40,8 +44,9 @@ import { UserDTO, CreateUserDTO, PermissionType } from '../../models/interfaces'
         MatFormFieldModule,
         MatInputModule,
         MatSelectModule,
-        MatDialogModule,
-        MatSnackBarModule
+        MatSlideToggleModule,
+        MatTooltipModule,
+        MatSnackBarModule,
     ],
     templateUrl: './users.html',
     styleUrl: './users.css'
@@ -49,187 +54,114 @@ import { UserDTO, CreateUserDTO, PermissionType } from '../../models/interfaces'
 export class Users implements OnInit {
 
     private api = inject(ApiService);
+    private authService = inject(AuthService);
     private snackBar = inject(MatSnackBar);
 
-    // Liste des utilisateurs
-    users = signal<UserDTO[]>([]);
-    displayedColumns = ['id', 'login', 'role', 'permission', 'enabled', 'actions'];
+    readonly roles = ROLE_ORDER;
+    readonly roleLabels = ROLE_LABELS;
+    /** Admins receive every species in their session. */
+    readonly allSpecies = this.authService.supervisedSpecies;
+    readonly currentUserId = this.authService.currentUserId;
 
-    // État du formulaire de création/édition
+    users = signal<UserDTO[]>([]);
+    displayedColumns = ['id', 'login', 'role', 'species', 'active', 'actions'];
+
     showForm = signal(false);
     isEditing = signal(false);
     editingUserId = signal<number | null>(null);
 
-    // Formulaire - using regular properties for ngModel binding
+    // Form fields (regular properties for ngModel binding)
     formLogin = '';
     formPassword = '';
-    formRole = '';
-    formPermission: PermissionType = 'viewer';
-
-    // Available roles loaded from DB
-    existingRoles: string[] = [];
-
-    // Role validation error
-    roleError = '';
-
-    // Original role when editing (to exclude from validation)
-    private originalRole = '';
+    formRole = 'ROLE_SOIGNEUR';
+    formIsActive = true;
+    formSpeciesIds: number[] = [];
+    formError = '';
 
     ngOnInit(): void {
         this.loadUsers();
-        this.loadExistingRoles();
     }
 
-    /**
-     * Charge la liste des rôles existants depuis le backend
-     */
-    loadExistingRoles(): void {
-        this.api.getRoles().subscribe({
-            next: (roles) => {
-                this.existingRoles = roles;
-            },
-            error: (err) => {
-                console.error('Erreur chargement rôles:', err);
-            }
-        });
-    }
-
-    /**
-     * Charge la liste des utilisateurs depuis le backend
-     */
     loadUsers(): void {
         this.api.getUsers().subscribe({
             next: (users) => {
-                // Sort users: Admin (Role) > Editor (Permission) > Viewer (Permission)
-                // Note: Permission 'admin' is deprecated.
-                const sortedUsers = users.sort((a, b) => {
-                    // Helper to get score
-                    const getScore = (u: UserDTO) => {
-                        if (u.role.toLowerCase() === 'admin') return 3;
-                        const p = u.permission.toLowerCase();
-                        if (p === 'editor' || p === 'admin') return 2;
-                        return 1;
-                    };
-
-                    const scoreA = getScore(a);
-                    const scoreB = getScore(b);
-
-                    if (scoreA !== scoreB) {
-                        return scoreB - scoreA; // Descending score
-                    }
-                    return a.login.localeCompare(b.login); // Ascending login
-                });
-                this.users.set(sortedUsers);
+                const rank = (u: UserDTO) => {
+                    const index = ROLE_ORDER.indexOf(u.role);
+                    return index === -1 ? ROLE_ORDER.length : index;
+                };
+                this.users.set([...users].sort((a, b) =>
+                    rank(a) - rank(b) || a.login.localeCompare(b.login)));
             },
             error: (err) => {
-                console.error('Erreur chargement utilisateurs:', err);
+                console.error('Error loading users:', err);
                 this.snackBar.open('Erreur lors du chargement des utilisateurs', 'Fermer', { duration: 3000 });
             }
         });
     }
 
-    /**
-     * Affiche le formulaire de création
-     */
+    speciesNames(user: UserDTO): string {
+        if (user.role === 'ROLE_ADMIN') return 'Toutes';
+        const names = (user.supervisedSpecies ?? []).map((s: Species) => s.name);
+        return names.length ? names.join(', ') : '—';
+    }
+
+    get isAdminRole(): boolean {
+        return this.formRole === 'ROLE_ADMIN';
+    }
+
     openCreateForm(): void {
         this.resetForm();
         this.isEditing.set(false);
         this.showForm.set(true);
     }
 
-    /**
-     * Affiche le formulaire d'édition pour un utilisateur
-     */
     openEditForm(user: UserDTO): void {
         this.formLogin = user.login;
         this.formPassword = '';
         this.formRole = user.role;
-        this.formPermission = ((user.permission as string) === 'admin' ? 'editor' : user.permission) || 'viewer';
-        this.originalRole = user.role; // Store original role for validation
-        this.roleError = '';
-        this.editingUserId.set(user.id);
+        this.formIsActive = user.isActive !== false;
+        this.formSpeciesIds = (user.supervisedSpecies ?? []).map(s => s.speciesId);
+        this.formError = '';
+        this.editingUserId.set(user.userId);
         this.isEditing.set(true);
         this.showForm.set(true);
     }
 
-    /**
-     * Ferme le formulaire
-     */
     closeForm(): void {
         this.showForm.set(false);
         this.resetForm();
     }
 
-    /**
-     * Réinitialise le formulaire
-     */
     private resetForm(): void {
         this.formLogin = '';
         this.formPassword = '';
-        this.formRole = '';
-        this.formPermission = 'viewer';
-        this.roleError = '';
-        this.originalRole = '';
+        this.formRole = 'ROLE_SOIGNEUR';
+        this.formIsActive = true;
+        this.formSpeciesIds = [];
+        this.formError = '';
         this.editingUserId.set(null);
     }
 
-    /**
-     * Valide le rôle entré - BLOQUE les rôles déjà utilisés
-     * Chaque rôle ne peut être associé qu'à un seul utilisateur
-     */
-    validateRole(): boolean {
-        if (!this.formRole || this.formRole.trim() === '') {
-            this.roleError = 'Le rôle est obligatoire';
+    private validateForm(): boolean {
+        if (!this.formLogin.trim()) {
+            this.formError = 'Le login est obligatoire';
             return false;
         }
-
-        const roleLower = this.formRole.toLowerCase().trim();
-
-        // Check if role is already used by another user (case-insensitive)
-        // Exclude the original role when editing (user can keep their own role)
-        const isRoleUsed = this.existingRoles.some(r => {
-            const isMatch = r.toLowerCase() === roleLower;
-            const isOwnRole = this.isEditing() && this.originalRole.toLowerCase() === roleLower;
-            return isMatch && !isOwnRole;
-        });
-
-        if (isRoleUsed) {
-            this.roleError = `Le rôle "${this.formRole}" est déjà utilisé par un autre utilisateur`;
+        const passwordRequired = !this.isEditing();
+        if ((passwordRequired || this.formPassword) && this.formPassword.length < MIN_PASSWORD_LENGTH) {
+            this.formError = `Le mot de passe doit contenir au moins ${MIN_PASSWORD_LENGTH} caractères`;
             return false;
         }
-
-        this.roleError = '';
+        if (!this.isAdminRole && this.formSpeciesIds.length === 0) {
+            this.formError = 'Sélectionnez au moins une espèce supervisée';
+            return false;
+        }
+        this.formError = '';
         return true;
     }
 
-    /**
-     * Called when role input changes
-     */
-    onRoleInputChange(): void {
-        // Clear error on input change
-        if (this.roleError) {
-            this.roleError = '';
-        }
-
-        // Auto-select 'editor' permission if role is admin
-        if (this.formRole && this.formRole.toLowerCase().trim() === 'admin') {
-            this.formPermission = 'editor';
-        }
-    }
-
-    /** True when the entered role is 'admin' — permission select is forced to 'editor'. */
-    get isAdminRole(): boolean {
-        return this.formRole?.toLowerCase().trim() === 'admin';
-    }
-
-    /**
-     * Soumet le formulaire (création ou modification)
-     */
     submitForm(): void {
-        if (!this.validateRole()) {
-            return;
-        }
-
+        if (!this.validateForm()) return;
         if (this.isEditing()) {
             this.updateUser();
         } else {
@@ -237,29 +169,13 @@ export class Users implements OnInit {
         }
     }
 
-    /**
-     * Helper to get French label for permission
-     */
-    getPermissionLabel(permission: string): string {
-        if (!permission) return '';
-        const p = permission.toLowerCase();
-        if (p === 'viewer') return 'Lecteur';
-        if (p === 'editor') return 'Éditeur';
-        return permission;
-    }
-
-    /**
-     * Crée un nouvel utilisateur
-     */
     private createUser(): void {
-        // Normalize role to lowercase
-        const role = this.formRole.toLowerCase().trim();
-
         const data: CreateUserDTO = {
-            login: this.formLogin,
+            login: this.formLogin.trim(),
             password: this.formPassword,
-            role: role,
-            permission: this.formPermission
+            role: this.formRole,
+            isActive: this.formIsActive,
+            speciesIds: this.isAdminRole ? [] : this.formSpeciesIds,
         };
 
         this.api.createUser(data).subscribe({
@@ -269,60 +185,64 @@ export class Users implements OnInit {
                 this.loadUsers();
             },
             error: (err) => {
-                console.error('Erreur création utilisateur:', err);
-                const message = err.status === 409 ? 'Ce login existe déjà' : 'Erreur lors de la création';
-                this.snackBar.open(message, 'Fermer', { duration: 3000 });
+                console.error('Error creating user:', err);
+                this.snackBar.open(err.error?.message ?? 'Erreur lors de la création', 'Fermer', { duration: 4000 });
             }
         });
     }
 
-    /**
-     * Modifie un utilisateur existant
-     */
     private updateUser(): void {
         const id = this.editingUserId();
         if (!id) return;
 
-        // Normalize role to lowercase
-        const role = this.formRole.toLowerCase().trim();
-
-        const data: any = {};
-        if (this.formLogin) data.login = this.formLogin;
-        if (this.formPassword) data.password = this.formPassword;
-        if (role) data.role = role;
-        if (this.formPermission) data.permission = this.formPermission;
+        const data: UpdateUserDTO = {
+            login: this.formLogin.trim(),
+            role: this.formRole,
+            isActive: this.formIsActive,
+            speciesIds: this.isAdminRole ? [] : this.formSpeciesIds,
+        };
+        const newPassword = this.formPassword;
 
         this.api.updateUser(id, data).subscribe({
             next: () => {
-                this.snackBar.open('Utilisateur modifié avec succès', 'Fermer', { duration: 3000 });
-                this.closeForm();
-                this.loadUsers();
-                this.loadExistingRoles(); // Refresh roles list after update
+                if (newPassword) {
+                    this.api.changePassword(id, newPassword).subscribe({
+                        next: () => this.onUserSaved(),
+                        error: (err) => this.snackBar.open(
+                            err.error?.message ?? 'Utilisateur modifié, mais erreur sur le mot de passe',
+                            'Fermer', { duration: 4000 }),
+                    });
+                } else {
+                    this.onUserSaved();
+                }
             },
             error: (err) => {
-                console.error('Erreur modification utilisateur:', err);
-                this.snackBar.open('Erreur lors de la modification', 'Fermer', { duration: 3000 });
+                console.error('Error updating user:', err);
+                this.snackBar.open(err.error?.message ?? 'Erreur lors de la modification', 'Fermer', { duration: 4000 });
             }
         });
     }
 
-    /**
-     * Supprime un utilisateur après confirmation
-     */
-    deleteUser(user: UserDTO): void {
-        if (!confirm(`Êtes-vous sûr de vouloir supprimer l'utilisateur "${user.login}" ?`)) {
-            return;
-        }
+    private onUserSaved(): void {
+        this.snackBar.open('Utilisateur modifié avec succès', 'Fermer', { duration: 3000 });
+        this.closeForm();
+        this.loadUsers();
+    }
 
-        this.api.deleteUser(user.id).subscribe({
+    /** Deactivates or reactivates an account (the backend keeps users for audit purposes). */
+    toggleActive(user: UserDTO): void {
+        const activate = user.isActive === false;
+        const verb = activate ? 'réactiver' : 'désactiver';
+        if (!confirm(`Voulez-vous ${verb} l'utilisateur "${user.login}" ?`)) return;
+
+        this.api.updateUser(user.userId, { isActive: activate }).subscribe({
             next: () => {
-                this.snackBar.open('Utilisateur supprimé', 'Fermer', { duration: 3000 });
+                this.snackBar.open(activate ? 'Utilisateur réactivé' : 'Utilisateur désactivé', 'Fermer', { duration: 3000 });
                 this.loadUsers();
-                this.loadExistingRoles(); // Refresh roles list after deletion
             },
             error: (err) => {
-                console.error('Erreur suppression utilisateur:', err);
-                this.snackBar.open('Erreur lors de la suppression', 'Fermer', { duration: 3000 });
+                console.error('Error toggling user:', err);
+                this.snackBar.open(err.error?.message ?? 'Erreur lors de la modification', 'Fermer', { duration: 4000 });
             }
         });
     }

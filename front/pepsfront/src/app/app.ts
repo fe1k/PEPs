@@ -8,7 +8,7 @@
  *
  * Visibility rules:
  * - The sidenav and toolbar are only shown when authenticated.
- * - /users, /audit-logs, /archive menu items are only shown to admins.
+ * - /users and /audit-logs menu items are only shown to admins.
  * - Route guards enforce the same rules at the URL level.
  */
 import { Component, computed, signal, inject, PLATFORM_ID } from '@angular/core';

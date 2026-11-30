@@ -1,10 +1,11 @@
 /**
- * @author BOUNOUA Ilyas, VAZEILLE Clément, Anas EL HOUDI
- * @description This file contains the logic for the interactions component, which displays and filters interactions, and allows exporting them as a CSV file.
- * 
- * Multi-profile system:
- * - Admin can filter by role using dropdown
- * - Regular users see only their own data
+ * @author BOUNOUA Ilyas, VAZEILLE Clément, Anas EL HOUDI, María Paz MUÑOZ ESPEJO
+ * @description Interactions component: lists, filters and exports (CSV) the interactions
+ * visible to the current user.
+ *
+ * Species scoping:
+ * - The backend only returns interactions of the user's supervised species (admins see all)
+ * - Users with several visible species can narrow the list to one species
  */
 import { Component, OnInit, signal, computed, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -16,9 +17,12 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatTableModule } from '@angular/material/table';
 import { ApiService } from '../../services/api';
 import { AuthService } from '../../services/auth';
-import { Interaction } from '../../models/interfaces';
+import { Interaction, formatDateTime, toDate } from '../../models/interfaces';
 import { MatSelectModule } from '@angular/material/select';
 import { MatFormFieldModule } from '@angular/material/form-field';
+
+/** Number of interactions fetched from the paginated endpoint. */
+const FETCH_SIZE = 1000;
 
 @Component({
   selector: 'app-interactions',
@@ -30,19 +34,16 @@ export class Interactions implements OnInit {
   private api = inject(ApiService);
   private authService = inject(AuthService);
 
-  readonly isAdmin = this.authService.isAdmin;
+  readonly speciesOptions = this.authService.supervisedSpecies;
+  readonly formatDateTime = formatDateTime;
 
-  // Admin Filter: role name or empty for all (regular property for ngModel binding)
-  selectedRole = '';
-
-  // Profiles for dropdown - loaded from DB (regular array for template iteration)
-  profiles: { role: string; name: string }[] = [
-    { role: '', name: 'Tous les profils' }
-  ];
+  // Species filter: null = all visible species (regular property for ngModel binding)
+  selectedSpeciesId: number | null = null;
 
   filter = signal('all');
   interactions = signal<Interaction[]>([]);
-  displayedColumns: string[] = ['date', 'module', 'type'];
+  totalElements = signal(0);
+  displayedColumns: string[] = ['date', 'species', 'module', 'sound', 'type'];
 
   filteredInteractions = computed(() => {
     const f = this.filter();
@@ -53,49 +54,52 @@ export class Interactions implements OnInit {
     const weekAgo = new Date(today);
     weekAgo.setDate(weekAgo.getDate() - 7);
 
-    const allInteractions = this.interactions();
+    const all = this.interactions();
+    const dateOf = (i: Interaction) => toDate(i.triggeredAt) ?? new Date(0);
 
     if (f === 'today') {
-      return allInteractions.filter(i => new Date(i.date) >= today);
+      return all.filter(i => dateOf(i) >= today);
     }
     if (f === 'yesterday') {
-      return allInteractions.filter(i => {
-        const date = new Date(i.date);
-        return date >= yesterday && date < today;
-      });
+      return all.filter(i => dateOf(i) >= yesterday && dateOf(i) < today);
     }
     if (f === 'week') {
-      return allInteractions.filter(i => new Date(i.date) >= weekAgo);
+      return all.filter(i => dateOf(i) >= weekAgo);
     }
-    return allInteractions;
+    return all;
   });
 
   ngOnInit() {
-    // Load available roles for admin filter
-    if (this.isAdmin()) {
-      this.api.getRoles().subscribe({
-        next: (roles) => {
-          this.profiles = [{ role: '', name: 'Tous les profils' }];
-          roles.forEach(r => this.profiles.push({ role: r, name: r.charAt(0).toUpperCase() + r.slice(1) }));
-        },
-        error: (err) => console.error('Error loading roles:', err)
-      });
-    }
     this.loadData();
   }
 
   loadData() {
-    // Admin uses selectedRole, regular users use their own role via api.ts
-    const filterRole = this.isAdmin() ? (this.selectedRole || undefined) : undefined;
+    const sortNewestFirst = (list: Interaction[]) =>
+      [...list].sort((a, b) =>
+        (toDate(b.triggeredAt)?.getTime() ?? 0) - (toDate(a.triggeredAt)?.getTime() ?? 0));
 
-    this.api.getInteractions(filterRole).subscribe({
-      next: (data) => this.interactions.set(data),
+    if (this.selectedSpeciesId !== null) {
+      this.api.getInteractionsBySpecies(this.selectedSpeciesId).subscribe({
+        next: (data) => {
+          this.interactions.set(sortNewestFirst(data));
+          this.totalElements.set(data.length);
+        },
+        error: (err) => console.error('Error loading interactions:', err)
+      });
+      return;
+    }
+
+    this.api.getInteractions(0, FETCH_SIZE).subscribe({
+      next: (page) => {
+        this.interactions.set(sortNewestFirst(page.content));
+        this.totalElements.set(page.totalElements);
+      },
       error: (err) => console.error('Error loading interactions:', err)
     });
   }
 
-  onProfileChange(role: string) {
-    this.selectedRole = role;
+  onSpeciesChange(speciesId: number | null) {
+    this.selectedSpeciesId = speciesId;
     this.loadData();
   }
 
@@ -107,8 +111,16 @@ export class Interactions implements OnInit {
     const data = this.filteredInteractions();
     if (data.length === 0) return;
 
-    const headers = ['ID', 'Date', 'Module', 'Type'];
-    const rows = data.map(i => [i.id, `"${i.date}"`, i.module, i.type].join(','));
+    const escape = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+    const headers = ['ID', 'Date', 'Espèce', 'Module', 'Son', 'Type'];
+    const rows = data.map(i => [
+      i.interactionId,
+      escape(formatDateTime(i.triggeredAt)),
+      escape(i.speciesName),
+      escape(i.moduleName),
+      escape(i.soundName),
+      escape(i.interactionType),
+    ].join(','));
 
     const csvContent = [headers.join(','), ...rows].join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -120,5 +132,6 @@ export class Interactions implements OnInit {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   }
 }

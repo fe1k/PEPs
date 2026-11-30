@@ -1,4 +1,4 @@
-import { Component, inject, signal, OnInit } from '@angular/core';
+import { Component, inject, signal, computed, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { MatTableModule } from '@angular/material/table';
@@ -10,13 +10,16 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { ApiService } from '../../services/api';
-import { AuditLog } from '../../models/interfaces';
+import { AuditLog, UserDTO, formatDateTime } from '../../models/interfaces';
+
+const ALL = 'all';
 
 /**
- * Composant pour afficher le journal d'audit (admin only).
- * Affiche les actions CREATE, UPDATE, DELETE avec des couleurs distinctes.
- * 
- * @author Anas EL HOUDI
+ * Audit log viewer (admin only).
+ * Server-side filter by user (GET /audit-logs?userId=), client-side filter by entity type.
+ * System events (e.g. failed logins) have no user attached.
+ *
+ * @author Anas EL HOUDI, María Paz MUÑOZ ESPEJO
  */
 @Component({
     selector: 'app-audit-logs',
@@ -39,15 +42,34 @@ import { AuditLog } from '../../models/interfaces';
 export class AuditLogsComponent implements OnInit {
     private api = inject(ApiService);
 
+    readonly all = ALL;
+    readonly formatDateTime = formatDateTime;
+
     logs = signal<AuditLog[]>([]);
+    users = signal<UserDTO[]>([]);
     loading = signal(false);
     error = signal<string | null>(null);
-    filterEntity = signal<string>('all');
-    expandedLogId = signal<number | null>(null);
 
-    displayedColumns = ['action', 'entity', 'userLogin', 'timestamp', 'details'];
+    // Filters (regular properties for ngModel binding, mirrored in signals)
+    selectedUserId: number | typeof ALL = ALL;
+    entityFilter = signal<string>(ALL);
+
+    entityTypes = computed(() =>
+        [...new Set(this.logs().map(l => l.entityType).filter((t): t is string => !!t))].sort());
+
+    filteredLogs = computed(() => {
+        const filter = this.entityFilter();
+        const all = this.logs();
+        return filter === ALL ? all : all.filter(l => l.entityType === filter);
+    });
+
+    displayedColumns = ['action', 'entity', 'userLogin', 'loggedAt', 'details'];
 
     ngOnInit() {
+        this.api.getUsers().subscribe({
+            next: (users) => this.users.set([...users].sort((a, b) => a.login.localeCompare(b.login))),
+            error: (err) => console.error('[AuditLogs] Error loading users:', err),
+        });
         this.loadLogs();
     }
 
@@ -55,12 +77,8 @@ export class AuditLogsComponent implements OnInit {
         this.loading.set(true);
         this.error.set(null);
 
-        const entityFilter = this.filterEntity();
-        const request = entityFilter === 'all'
-            ? this.api.getAuditLogs()
-            : this.api.getAuditLogsByEntity(entityFilter);
-
-        request.subscribe({
+        const userId = this.selectedUserId === ALL ? null : this.selectedUserId;
+        this.api.getAuditLogs(userId).subscribe({
             next: (data) => {
                 this.logs.set(data);
                 this.loading.set(false);
@@ -73,85 +91,32 @@ export class AuditLogsComponent implements OnInit {
         });
     }
 
-    onFilterChange() {
+    onUserFilterChange() {
         this.loadLogs();
     }
 
-    toggleExpand(logId: number) {
-        if (this.expandedLogId() === logId) {
-            this.expandedLogId.set(null);
-        } else {
-            this.expandedLogId.set(logId);
-        }
-    }
-
-    isExpanded(logId: number): boolean {
-        return this.expandedLogId() === logId;
+    onEntityFilterChange(value: string) {
+        this.entityFilter.set(value);
     }
 
     getActionIcon(action: string): string {
-        switch (action) {
-            case 'CREATE': return 'add_circle';
-            case 'UPDATE': return 'edit';
-            case 'DELETE': return 'delete';
-            default: return 'info';
-        }
+        if (action.startsWith('LOGIN') || action === 'LOGOUT') return 'login';
+        if (action.startsWith('CREATE') || action === 'UPLOAD' || action.startsWith('RECORD')) return 'add_circle';
+        if (action.startsWith('UPDATE') || action.startsWith('ASSIGN') || action.startsWith('ADD')) return 'edit';
+        if (action.startsWith('DELETE')) return 'delete';
+        if (action.startsWith('EXPORT')) return 'download';
+        return 'info';
     }
 
     getActionClass(action: string): string {
-        switch (action) {
-            case 'CREATE': return 'action-create';
-            case 'UPDATE': return 'action-update';
-            case 'DELETE': return 'action-delete';
-            default: return '';
-        }
-    }
-
-    formatTimestamp(timestamp: any): string {
-        if (!timestamp) return '';
-
-        let date: Date;
-
-        // Si c'est un tableau [y, m, d, h, m, s] (format Java 8 par défaut parfois)
-        if (Array.isArray(timestamp)) {
-            date = new Date(timestamp[0], timestamp[1] - 1, timestamp[2], timestamp[3], timestamp[4], timestamp[5] || 0);
-        } else {
-            // Si c'est un nombre (timestamp epoch) ou une string
-            // Assurer que si c'est une string purement numérique, on la convertit en nombre
-            if (typeof timestamp === 'string' && /^\d+$/.test(timestamp)) {
-                timestamp = parseInt(timestamp, 10);
-            }
-            date = new Date(timestamp);
-        }
-
-        if (isNaN(date.getTime())) {
-            console.warn('Invalid date received:', timestamp);
-            return 'Date invalide';
-        }
-
-        return date.toLocaleDateString('fr-FR') + ' ' + date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+        if (action.startsWith('CREATE') || action === 'UPLOAD' || action.startsWith('RECORD')) return 'action-create';
+        if (action.startsWith('UPDATE') || action.startsWith('ASSIGN') || action.startsWith('ADD')) return 'action-update';
+        if (action.startsWith('DELETE') || action.endsWith('FAILED')) return 'action-delete';
+        return '';
     }
 
     formatEntityInfo(log: AuditLog): string {
-        let info = log.entityType;
-        if (log.entityName) {
-            info += ` "${log.entityName}"`;
-        }
-        if (log.entityId) {
-            info += ` #${log.entityId}`;
-        }
-        if (log.entityRole) {
-            info += ` (${log.entityRole})`;
-        }
-        return info;
-    }
-
-    parseJson(value: string | null): any {
-        if (!value) return null;
-        try {
-            return JSON.parse(value);
-        } catch {
-            return value;
-        }
+        if (!log.entityType) return '—';
+        return log.entityId != null ? `${log.entityType} #${log.entityId}` : log.entityType;
     }
 }
