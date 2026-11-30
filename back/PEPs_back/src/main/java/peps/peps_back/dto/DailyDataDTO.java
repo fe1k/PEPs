@@ -1,16 +1,26 @@
-/**
- * @author BOUNOUA Ilyas and VAZEILLE Clément
- * @description This file defines the DailyDataDTO class, which is a Data Transfer Object for daily statistics.
- */
-package peps.peps_back.controllers;
+package peps.peps_back.dto;
 
+/**
+ * Data Transfer Object representing a single time-bucket data point
+ * (hourly or daily) for interaction trend charts.
+ *
+ * @author Franco Valdebenito
+ * @version 1.0
+ */
 public class DailyDataDTO {
+
     private String time;
     private int count;
 
     public DailyDataDTO() {
     }
 
+    /**
+     * Full constructor for a chart bucket entry.
+     *
+     * @param time  bucket label (e.g., {@code "10h"} or {@code "2026-11-30"})
+     * @param count number of interactions recorded in this bucket
+     */
     public DailyDataDTO(String time, int count) {
         this.time = time;
         this.count = count;

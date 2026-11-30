@@ -1,18 +1,29 @@
-/**
- * @author BOUNOUA Ilyas and VAZEILLE Clément
- * @description This file defines the DashboardStats class, which is a Data Transfer Object for dashboard statistics.
- */
-package peps.peps_back.controllers;
+package peps.peps_back.dto;
 
-public class DashboardStats {
+/**
+ * Data Transfer Object carrying summary KPI metrics for the Angular
+ * dashboard view.
+ *
+ * @author Franco Valdebenito
+ * @version 1.0
+ */
+public class DashboardStatsDTO {
+
     private int totalInteractions;
     private int activeModules;
     private String lastInteraction;
 
-    public DashboardStats() {
+    public DashboardStatsDTO() {
     }
 
-    public DashboardStats(int totalInteractions, int activeModules, String lastInteraction) {
+    /**
+     * Full constructor for dashboard summary metrics.
+     *
+     * @param totalInteractions total count of interactions in the selected scope/period
+     * @param activeModules     count of active IoT modules in the selected scope
+     * @param lastInteraction   formatted timestamp of the latest interaction, or fallback label
+     */
+    public DashboardStatsDTO(int totalInteractions, int activeModules, String lastInteraction) {
         this.totalInteractions = totalInteractions;
         this.activeModules = activeModules;
         this.lastInteraction = lastInteraction;
