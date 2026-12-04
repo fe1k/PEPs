@@ -1,7 +1,7 @@
 # ============================================
 # Stage 1: Build Stage
 # ============================================
-FROM maven:3.9-eclipse-temurin-17-alpine AS builder
+FROM maven:3.9-eclipse-temurin-17 AS builder
 
 # Set working directory
 WORKDIR /build
