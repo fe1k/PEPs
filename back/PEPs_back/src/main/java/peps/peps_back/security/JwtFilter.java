@@ -1,42 +1,71 @@
-/**
- * @author Santiago Alexander RODRIGUEZ TRIANA
- * @description JWT servlet filter. Validates the HttpOnly "jwt" cookie on every
- * incoming request. Public routes (POST /auth/login) are whitelisted and bypass
- * the check.
- *
- * On a valid token:
- *   - Extracts claims (userId, login, role, permission)
- *   - Sets them as request attributes so controllers can read them without
- *     re-parsing the token
- *   - Calls chain.doFilter() to continue the request
- *
- * On a missing or invalid token:
- *   - Responds with HTTP 401 and a JSON error body
- *   - Adds a Set-Cookie header to clear any existing (invalid) jwt cookie
- *
- * Registration: see web.xml — mapped to /*
- */
 package peps.peps_back.security;
 
 import io.jsonwebtoken.Claims;
-
-import javax.servlet.*;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import javax.servlet.Filter;
+import javax.servlet.FilterChain;
+import javax.servlet.ServletException;
+import javax.servlet.ServletRequest;
+import javax.servlet.ServletResponse;
 import javax.servlet.http.Cookie;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
-import java.io.IOException;
 
+/**
+ * Security Servlet Filter acting as the central authentication Policy Enforcement Point
+ * before requests reach Spring MVC controllers.
+ *
+ * <p>Authentication channels supported:</p>
+ * <ol>
+ *   <li><b>Public endpoints:</b> {@code POST /auth/login}, {@code POST /auth/logout},
+ *       {@code GET /health} and {@code OPTIONS} preflight requests bypass authentication.</li>
+ *   <li><b>Machine-to-Machine (IoT / External System):</b> Scoped ingestion and device
+ *       endpoints accept an {@code X-API-KEY} header validated against {@code IOT_API_KEY}.</li>
+ *   <li><b>Human Web Sessions:</b> All protected endpoints require a valid
+ *       signed JWT stored in the {@code HttpOnly} {@value JwtUtil#COOKIE_NAME} cookie.</li>
+ * </ol>
+ *
+ * @author Franco Valdebenito
+ * @version 2.1
+ */
 public class JwtFilter implements Filter {
 
-    // -------------------------------------------------------------------------
-    // Public routes — bypass JWT check
-    // -------------------------------------------------------------------------
+    public static final String API_KEY_HEADER = "X-API-KEY";
+    public static final String ROLE_SYSTEM = "ROLE_SYSTEM";
+
     private static final String LOGIN_PATH = "/auth/login";
     private static final String LOGOUT_PATH = "/auth/logout";
+    private static final String HEALTH_PATH = "/health";
 
-    @Override
-    public void init(FilterConfig filterConfig) {
-        // No initialization needed
+    private final String expectedApiKey;
+
+    /**
+     * Default no-arg constructor invoked by Apache Tomcat when initializing the filter chain
+     * defined in {@code WEB-INF/web.xml}. Reads {@code IOT_API_KEY} from the environment.
+     */
+    public JwtFilter() {
+        this(resolveConfiguredApiKey());
+    }
+
+    /**
+     * Package-private constructor allowing unit tests to inject a deterministic API key
+     * without mutating process environment variables.
+     *
+     * @param expectedApiKey expected secret value for {@value #API_KEY_HEADER}
+     */
+    JwtFilter(String expectedApiKey) {
+        this.expectedApiKey = expectedApiKey;
+    }
+
+    private static String resolveConfiguredApiKey() {
+        String envKey = System.getenv("IOT_API_KEY");
+        if (envKey == null || envKey.isBlank()) {
+            // Development/test fallback - NOT secure for production (change .env)
+            return "PEPs_DEV_IOT_API_KEY_CHANGE_ME";
+        }
+        return envKey;
     }
 
     @Override
@@ -46,71 +75,128 @@ public class JwtFilter implements Filter {
         HttpServletRequest req = (HttpServletRequest) request;
         HttpServletResponse resp = (HttpServletResponse) response;
 
-        String path = req.getServletPath();
+        String method = req.getMethod();
+        String path = extractEffectivePath(req);
 
-        // Preflight OPTIONS requests must pass through without auth
-        if ("OPTIONS".equalsIgnoreCase(req.getMethod())) {
+        // 1. Preflight OPTIONS requests pass through without credentials
+        if ("OPTIONS".equalsIgnoreCase(method)) {
             chain.doFilter(request, response);
             return;
         }
 
-        // Whitelist: login and logout bypass the filter
-        if (isPublic(path, req.getMethod())) {
+        // 2. Public whitelist (login, logout, health check)
+        if (isPublicRoute(path, method)) {
             chain.doFilter(request, response);
             return;
         }
 
-        // Extract JWT from cookies
+        // 3. Machine-to-Machine X-API-KEY authentication on scoped IoT/ingestion endpoints
+        String providedApiKey = req.getHeader(API_KEY_HEADER);
+        if (providedApiKey != null && !providedApiKey.isBlank()) {
+            if (!isApiKeyAllowedRoute(path, method)) {
+                sendUnauthorized(resp, "API key is not authorized for this resource.");
+                return;
+            }
+            if (!isValidApiKey(providedApiKey)) {
+                sendUnauthorized(resp, "Invalid API key.");
+                return;
+            }
+
+            req.setAttribute("authType", "API_KEY");
+            req.setAttribute("login", "iot-system");
+            req.setAttribute("role", ROLE_SYSTEM);
+            chain.doFilter(request, response);
+            return;
+        }
+
+        // 4. Browser session authentication via HttpOnly JWT cookie (ENF08 & ENF09)
         String token = extractJwtCookie(req);
         Claims claims = JwtUtil.validateToken(token);
 
         if (claims == null) {
-            // Token missing, expired, or invalid → reject
             clearJwtCookie(resp);
-            sendUnauthorized(resp, "Session expirée ou invalide. Veuillez vous reconnecter.");
+            sendUnauthorized(resp, "Session expired or invalid. Please log in again.");
             return;
         }
 
-        // Attach claims as request attributes for controllers
+        req.setAttribute("authType", "JWT");
         req.setAttribute("userId", claims.get("userId", Long.class));
         req.setAttribute("login", claims.getSubject());
         req.setAttribute("role", claims.get("role", String.class));
-        req.setAttribute("permission", claims.get("permission", String.class));
 
         chain.doFilter(request, response);
     }
 
-    @Override
-    public void destroy() {
-        // No cleanup needed
+    private String extractEffectivePath(HttpServletRequest req) {
+        String servletPath = req.getServletPath();
+        if (servletPath != null && !servletPath.isBlank()) {
+            return servletPath;
+        }
+        String requestUri = req.getRequestURI();
+        if (requestUri == null) {
+            return "";
+        }
+        String contextPath = req.getContextPath();
+        if (contextPath != null && !contextPath.isEmpty() && requestUri.startsWith(contextPath)) {
+            return requestUri.substring(contextPath.length());
+        }
+        return requestUri;
     }
 
-    // -------------------------------------------------------------------------
-    // Helpers
-    // -------------------------------------------------------------------------
-
-    private boolean isPublic(String path, String method) {
-        if (path == null) return false;
-        // Auth routes
-        if ((path.contains(LOGIN_PATH) && "POST".equalsIgnoreCase(method))
-                || (path.contains(LOGOUT_PATH) && "POST".equalsIgnoreCase(method))) {
+    private boolean isPublicRoute(String path, String method) {
+        if (path == null) {
+            return false;
+        }
+        if ("POST".equalsIgnoreCase(method)
+                && (LOGIN_PATH.equals(path) || LOGOUT_PATH.equals(path))) {
             return true;
         }
+        return "GET".equalsIgnoreCase(method) && HEALTH_PATH.equals(path);
+    }
 
-        // IoT / Device routes (allow POST for registration and interactions)
-        if ("POST".equalsIgnoreCase(method)) {
-            if (path.contains("/modules") || path.contains("/interactions")) {
-                return true;
-            }
+    /**
+     * Defines the subset of endpoints accessible via {@value #API_KEY_HEADER}
+     * following the Principle of Least Privilege:
+     * <ul>
+     *   <li>{@code POST /modules/{id}/heartbeat}: ESP32 device liveness &amp; config sync</li>
+     *   <li>{@code POST /interactions}: ESP32 enclosure interaction events</li>
+     *   <li>{@code POST /measurements}: External system &amp; sensor scientific telemetry</li>
+     *   <li>{@code POST /audio/download/{soundId}} and {@code GET /audio/download/status/{jobId}}:
+     *       Asynchronous ESP32 PCM audio retrieval</li>
+     *   <li>{@code GET /sounds/{id}/file}: Direct binary audio streaming</li>
+     * </ul>
+     */
+    private boolean isApiKeyAllowedRoute(String path, String method) {
+        if (path == null || method == null) {
+            return false;
         }
-
+        if ("POST".equalsIgnoreCase(method)) {
+            return (path.startsWith("/modules/") && path.endsWith("/heartbeat"))
+                    || "/interactions".equals(path)
+                    || "/measurements".equals(path)
+                    || path.startsWith("/audio/download/");
+        }
+        if ("GET".equalsIgnoreCase(method)) {
+            return (path.startsWith("/sounds/") && path.endsWith("/file"))
+                    || path.startsWith("/audio/download/");
+        }
         return false;
+    }
+
+    private boolean isValidApiKey(String providedApiKey) {
+        if (expectedApiKey == null || expectedApiKey.isBlank()) {
+            return false;
+        }
+        byte[] expectedBytes = expectedApiKey.getBytes(StandardCharsets.UTF_8);
+        byte[] providedBytes = providedApiKey.trim().getBytes(StandardCharsets.UTF_8);
+        return MessageDigest.isEqual(expectedBytes, providedBytes);
     }
 
     private String extractJwtCookie(HttpServletRequest req) {
         Cookie[] cookies = req.getCookies();
-        if (cookies == null)
+        if (cookies == null) {
             return null;
+        }
         for (Cookie cookie : cookies) {
             if (JwtUtil.COOKIE_NAME.equals(cookie.getName())) {
                 return cookie.getValue();
@@ -120,7 +206,6 @@ public class JwtFilter implements Filter {
     }
 
     private void clearJwtCookie(HttpServletResponse resp) {
-        // Overwrite with an expired cookie so the browser removes it
         resp.addHeader("Set-Cookie",
                 JwtUtil.COOKIE_NAME + "=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0");
     }
@@ -128,7 +213,6 @@ public class JwtFilter implements Filter {
     private void sendUnauthorized(HttpServletResponse resp, String message) throws IOException {
         resp.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
         resp.setContentType("application/json;charset=UTF-8");
-        resp.getWriter().write(
-                "{\"error\":\"" + message.replace("\"", "'") + "\"}");
+        resp.getWriter().write("{\"error\":\"" + message.replace("\"", "'") + "\"}");
     }
 }

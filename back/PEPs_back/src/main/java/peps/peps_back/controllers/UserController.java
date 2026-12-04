@@ -1,276 +1,236 @@
 package peps.peps_back.controllers;
 
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import javax.servlet.http.HttpServletRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.InsufficientAuthenticationException;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 import peps.peps_back.domain.User;
-import peps.peps_back.repositories.UserRepository;
+import peps.peps_back.dto.ChangePasswordRequest;
+import peps.peps_back.dto.CreateUserRequest;
+import peps.peps_back.dto.UpdateUserRequest;
+import peps.peps_back.dto.UserDTO;
 import peps.peps_back.services.AuditService;
-
-import java.util.List;
-import java.util.stream.Collectors;
+import peps.peps_back.services.UserService;
 
 /**
- * REST Controller for user management (CRUD).
- * Accessible only by administrators.
- * 
- * Endpoints:
- * - GET /users : List all users
- * - GET /users/{id} : Get user by ID
- * - POST /users : Create a new user
- * - PUT /users/{id} : Update an existing user
- * - DELETE /users/{id} : Delete a user
- * - PUT /users/{id}/password : Change user password
- * 
- * Note: Role-based filtering should be added via Spring Security
- * once JWT authentication is implemented.
- * 
- * @author Equipe PEP'S, Anas EL HOUDI
+ * REST controller for administrative user management ({@code /users}).
+ * All endpoints enforce {@code ROLE_ADMIN} authorization and log
+ * mutations via {@link AuditService}.
+ *
+ * @author Franco Valdebenito
+ * @version 2.0
  */
 @RestController
 @RequestMapping("/users")
-@CrossOrigin(origins = "http://localhost:4200")
 public class UserController {
 
-        private final UserRepository userRepository;
-        private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
+    private static final Logger LOGGER = LoggerFactory.getLogger(UserController.class);
 
-        @Autowired
-        private AuditService auditService;
+    private final UserService userService;
+    private final AuditService auditService;
 
-        public UserController(UserRepository userRepository) {
-                this.userRepository = userRepository;
+    /**
+     * Constructor for dependency injection.
+     *
+     * @param userService  service managing user persistence and RBAC rules
+     * @param auditService service recording administrative audit trails
+     */
+    @Autowired
+    public UserController(UserService userService, AuditService auditService) {
+        this.userService = userService;
+        this.auditService = auditService;
+    }
+
+    /**
+     * Lists all registered users in the system.
+     *
+     * @param request current HTTP request carrying JWT security attributes
+     * @return {@code 200 OK} with list of {@link UserDTO} projections
+     */
+    @GetMapping
+    public ResponseEntity<List<UserDTO>> getAllUsers(HttpServletRequest request) {
+        requireAdmin(request);
+        List<UserDTO> users = userService.getAllUsers().stream()
+                .map(UserDTO::fromEntity)
+                .collect(Collectors.toList());
+        return ResponseEntity.ok(users);
+    }
+
+    /**
+     * Retrieves a single user profile by its identifier.
+     *
+     * @param id      target user ID
+     * @param request current HTTP request carrying JWT security attributes
+     * @return {@code 200 OK} with {@link UserDTO}
+     */
+    @GetMapping("/{id}")
+    public ResponseEntity<UserDTO> getUserById(
+            @PathVariable("id") Integer id,
+            HttpServletRequest request) {
+        requireAdmin(request);
+        User user = userService.getUserById(id);
+        return ResponseEntity.ok(UserDTO.fromEntity(user));
+    }
+
+    /**
+     * Creates a new user account with optional supervised species assignments.
+     *
+     * @param createRequest inbound user creation payload
+     * @param request       current HTTP request carrying JWT security attributes
+     * @return {@code 201 Created} with the created {@link UserDTO}
+     */
+    @PostMapping
+    public ResponseEntity<UserDTO> createUser(
+            @RequestBody CreateUserRequest createRequest,
+            HttpServletRequest request) {
+        Integer actorUserId = requireAdmin(request);
+        if (createRequest == null) {
+            throw new IllegalArgumentException("User creation payload must not be null.");
         }
 
-        /**
-         * Lists all users.
-         * Returns a list of UserDTO (without passwords).
-         */
-        @GetMapping
-        public ResponseEntity<List<UserDTO>> getAllUsers() {
-                List<UserDTO> users = userRepository.findAll().stream()
-                                .sorted((u1, u2) -> {
-                                        // Priority: Editor (2) > Viewer (1)
-                                        // Note: 'admin' permission is deprecated/removed, treated as 'editor' for
-                                        // sorting if present
-                                        int s1 = "editor".equalsIgnoreCase(u1.getPermission())
-                                                        || "admin".equalsIgnoreCase(u1.getPermission()) ? 2 : 1;
-                                        int s2 = "editor".equalsIgnoreCase(u2.getPermission())
-                                                        || "admin".equalsIgnoreCase(u2.getPermission()) ? 2 : 1;
-                                        return Integer.compare(s2, s1);
-                                })
-                                .map(this::toDTO)
-                                .collect(Collectors.toList());
-                return ResponseEntity.ok(users);
+        User newUser = new User(
+                createRequest.getLogin(),
+                createRequest.getPassword(),
+                createRequest.getRole()
+        );
+        newUser.setIsActive(createRequest.getIsActive());
+
+        User created = userService.createUser(newUser, createRequest.getSpeciesIds());
+        auditService.logEntityAction(
+                actorUserId,
+                "CREATE",
+                "User",
+                created.getUserId(),
+                "Created user '" + created.getLogin() + "' with role " + created.getRole()
+        );
+
+        LOGGER.info("Admin user {} created user '{}' (ID: {})",
+                actorUserId, created.getLogin(), created.getUserId());
+        return ResponseEntity.status(HttpStatus.CREATED).body(UserDTO.fromEntity(created));
+    }
+
+    /**
+     * Updates an existing user's profile, role, active flag or supervised species.
+     *
+     * @param id            target user ID
+     * @param updateRequest inbound user update payload
+     * @param request       current HTTP request carrying JWT security attributes
+     * @return {@code 200 OK} with updated {@link UserDTO}
+     */
+    @PutMapping("/{id}")
+    public ResponseEntity<UserDTO> updateUser(
+            @PathVariable("id") Integer id,
+            @RequestBody UpdateUserRequest updateRequest,
+            HttpServletRequest request) {
+        Integer actorUserId = requireAdmin(request);
+        if (updateRequest == null) {
+            throw new IllegalArgumentException("User update payload must not be null.");
         }
 
-        /**
-         * Gets a user by their ID.
-         */
-        @GetMapping("/{id}")
-        public ResponseEntity<UserDTO> getUserById(@PathVariable Integer id) {
-                return userRepository.findById(id)
-                                .map(user -> ResponseEntity.ok(toDTO(user)))
-                                .orElse(ResponseEntity.notFound().build());
+        User updated = userService.updateUser(
+                id,
+                updateRequest.getLogin(),
+                updateRequest.getRole(),
+                updateRequest.getIsActive(),
+                updateRequest.getSpeciesIds()
+        );
+
+        auditService.logEntityAction(
+                actorUserId,
+                "UPDATE",
+                "User",
+                updated.getUserId(),
+                "Updated user '" + updated.getLogin() + "' (role=" + updated.getRole()
+                        + ", isActive=" + updated.getIsActive() + ")"
+        );
+
+        return ResponseEntity.ok(UserDTO.fromEntity(updated));
+    }
+
+    /**
+     * Resets or updates the password for a target user account.
+     *
+     * @param id              target user ID
+     * @param passwordRequest inbound password change payload
+     * @param request         current HTTP request carrying JWT security attributes
+     * @return {@code 200 OK} confirmation message
+     */
+    @PutMapping("/{id}/password")
+    public ResponseEntity<Map<String, String>> changePassword(
+            @PathVariable("id") Integer id,
+            @RequestBody ChangePasswordRequest passwordRequest,
+            HttpServletRequest request) {
+        Integer actorUserId = requireAdmin(request);
+        if (passwordRequest == null) {
+            throw new IllegalArgumentException("Password change payload must not be null.");
         }
 
-        /**
-         * Creates a new user.
-         * Password is hashed with BCrypt before storage.
-         */
-        @PostMapping
-        public ResponseEntity<UserDTO> createUser(@RequestBody CreateUserRequest request,
-                        @RequestHeader(value = "X-User-Login", required = false) String login) {
-                // Vérifier si le login existe déjà
-                if (userRepository.findByLogin(request.getLogin()).isPresent()) {
-                        return ResponseEntity.status(HttpStatus.CONFLICT).build();
-                }
+        userService.changePassword(id, passwordRequest.getNewPassword());
+        auditService.logEntityAction(
+                actorUserId,
+                "UPDATE_PASSWORD",
+                "User",
+                id,
+                "Updated password for user ID " + id
+        );
 
-                User user = new User();
-                user.setLogin(request.getLogin());
-                user.setPasswordHash(passwordEncoder.encode(request.getPassword()));
-                user.setRole(request.getRole());
-                // Default permission to 'viewer' if not provided
-                String permission = request.getPermission() != null ? request.getPermission() : "viewer";
-                user.setPermission(permission);
-                user.setEnabled(true);
+        return ResponseEntity.ok(Map.of("message", "Password updated successfully."));
+    }
 
-                User savedUser = userRepository.save(user);
+    /**
+     * Replaces the supervised species list for a target user account.
+     *
+     * @param id         target user ID
+     * @param speciesIds list of species IDs to assign
+     * @param request    current HTTP request carrying JWT security attributes
+     * @return {@code 200 OK} with updated {@link UserDTO}
+     */
+    @PutMapping("/{id}/species")
+    public ResponseEntity<UserDTO> updateUserSpecies(
+            @PathVariable("id") Integer id,
+            @RequestBody List<Integer> speciesIds,
+            HttpServletRequest request) {
+        Integer actorUserId = requireAdmin(request);
 
-                // Log creation in audit
-                String newValue = String.format(
-                                "{\"login\":\"%s\",\"role\":\"%s\",\"permission\":\"%s\"}",
-                                savedUser.getLogin(), savedUser.getRole(), savedUser.getPermission());
-                String userLogin = (login != null) ? login : "unknown";
-                auditService.log("CREATE", "user", savedUser.getIdUser(), savedUser.getLogin(),
-                                savedUser.getRole(), userLogin, null, newValue, "Création d'un utilisateur");
+        User updated = userService.updateUserSpecies(id, speciesIds);
+        auditService.logEntityAction(
+                actorUserId,
+                "UPDATE_SPECIES",
+                "User",
+                updated.getUserId(),
+                "Assigned " + updated.getSupervisedSpecies().size()
+                        + " supervised species to user '" + updated.getLogin() + "'"
+        );
 
-                return ResponseEntity.status(HttpStatus.CREATED).body(toDTO(savedUser));
+        return ResponseEntity.ok(UserDTO.fromEntity(updated));
+    }
+
+    private Integer requireAdmin(HttpServletRequest request) {
+        Object roleAttr = request.getAttribute("role");
+        if (roleAttr == null) {
+            throw new InsufficientAuthenticationException("Authentication required: missing user role.");
         }
-
-        /**
-         * Updates an existing user.
-         * Only non-null fields are updated.
-         */
-        @PutMapping("/{id}")
-        public ResponseEntity<UserDTO> updateUser(@PathVariable Integer id, @RequestBody UpdateUserRequest request,
-                        @RequestHeader(value = "X-User-Login", required = false) String login) {
-                return userRepository.findById(id)
-                                .map(user -> {
-                                        // Capture old values
-                                        String oldValue = String.format(
-                                                        "{\"login\":\"%s\",\"role\":\"%s\",\"permission\":\"%s\"}",
-                                                        user.getLogin(), user.getRole(), user.getPermission());
-
-                                        // Mise à jour conditionnelle des champs
-                                        if (request.getLogin() != null && !request.getLogin().isEmpty()) {
-                                                user.setLogin(request.getLogin());
-                                        }
-                                        if (request.getPassword() != null && !request.getPassword().isEmpty()) {
-                                                user.setPasswordHash(passwordEncoder.encode(request.getPassword()));
-                                        }
-                                        if (request.getRole() != null && !request.getRole().isEmpty()) {
-                                                user.setRole(request.getRole());
-                                        }
-                                        if (request.getPermission() != null && !request.getPermission().isEmpty()) {
-                                                user.setPermission(request.getPermission());
-                                        }
-
-                                        User updatedUser = userRepository.save(user);
-
-                                        // Log update
-                                        String newValue = String.format(
-                                                        "{\"login\":\"%s\",\"role\":\"%s\",\"permission\":\"%s\"}",
-                                                        updatedUser.getLogin(), updatedUser.getRole(),
-                                                        updatedUser.getPermission());
-                                        String userLogin = (login != null) ? login : "unknown";
-                                        auditService.log("UPDATE", "user", updatedUser.getIdUser(),
-                                                        updatedUser.getLogin(),
-                                                        updatedUser.getRole(), userLogin, oldValue, newValue,
-                                                        "Modification de l'utilisateur");
-
-                                        return ResponseEntity.ok(toDTO(updatedUser));
-                                })
-                                .orElse(ResponseEntity.notFound().build());
+        if (!UserService.ROLE_ADMIN.equals(roleAttr.toString())) {
+            throw new AccessDeniedException("Access denied: administrator privileges required.");
         }
-
-        /**
-         * Deletes a user by their ID.
-         */
-        @DeleteMapping("/{id}")
-        public ResponseEntity<Void> deleteUser(@PathVariable Integer id,
-                        @RequestHeader(value = "X-User-Login", required = false) String login) {
-                return userRepository.findById(id)
-                                .map(user -> {
-                                        // Log deletion in audit
-                                        String oldValue = String.format(
-                                                        "{\"login\":\"%s\",\"role\":\"%s\"}",
-                                                        user.getLogin(), user.getRole());
-                                        String userLogin = (login != null) ? login : "unknown";
-                                        auditService.log("DELETE", "user", id, user.getLogin(),
-                                                        user.getRole(), userLogin, oldValue, null,
-                                                        "Suppression de l'utilisateur");
-
-                                        userRepository.delete(user);
-                                        return ResponseEntity.ok().<Void>build();
-                                })
-                                .orElse(ResponseEntity.notFound().build());
+        Object userIdAttr = request.getAttribute("userId");
+        if (userIdAttr instanceof Number) {
+            return ((Number) userIdAttr).intValue();
         }
-
-        /* ===================== */
-        /* User Password Change */
-        /* ===================== */
-
-        /**
-         * Allows a user to change their own password.
-         * Verifies that the current password is correct before replacing it.
-         * 
-         * @param id      User ID
-         * @param request Contains currentPassword and newPassword
-         * @author Anas EL HOUDI
-         */
-        @PutMapping("/{id}/password")
-        public ResponseEntity<?> changePassword(@PathVariable Integer id, @RequestBody ChangePasswordRequest request) {
-                return userRepository.findById(id)
-                                .map(user -> {
-                                        // Verify current password is correct
-                                        if (!passwordEncoder.matches(request.getCurrentPassword(),
-                                                        user.getPasswordHash())) {
-                                                return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                                                                .body(java.util.Collections.singletonMap("error",
-                                                                                "Current password is incorrect"));
-                                        }
-
-                                        // Verify new password is valid
-                                        if (request.getNewPassword() == null || request.getNewPassword().length() < 4) {
-                                                return ResponseEntity.badRequest()
-                                                                .body(java.util.Collections.singletonMap("error",
-                                                                                "New password must be at least 4 characters"));
-                                        }
-
-                                        // Capture old value (hash only)
-                                        String oldValue = "{\"password_hash\":\"***\"}";
-
-                                        // Update password
-                                        user.setPasswordHash(passwordEncoder.encode(request.getNewPassword()));
-                                        userRepository.save(user);
-
-                                        // Log password change
-                                        // Note: Here, the user changing the password is the user themselves (usually)
-                                        String userLogin = user.getLogin(); // Self-change
-                                        auditService.log("UPDATE", "user", user.getIdUser(), user.getLogin(),
-                                                        user.getRole(), userLogin, oldValue, null,
-                                                        "Changement de mot de passe");
-
-                                        return ResponseEntity
-                                                        .ok(java.util.Collections.singletonMap("message",
-                                                                        "Password changed successfully"));
-                                })
-                                .orElse(ResponseEntity.notFound().build());
-        }
-
-        /* ===================== */
-        /* Migration Utility */
-        /* ===================== */
-
-        /**
-         * Temporary endpoint to migrate users with 'admin' permission to 'editor'.
-         * 'admin' role users already have full access, so permission becomes 'editor'.
-         */
-        @PostMapping("/migrate-permissions")
-        public ResponseEntity<?> migratePermissions() {
-                List<User> users = userRepository.findAll();
-                int updatedCount = 0;
-
-                for (User user : users) {
-                        if ("admin".equalsIgnoreCase(user.getPermission())) {
-                                user.setPermission("editor");
-                                userRepository.save(user);
-                                updatedCount++;
-                        }
-                }
-
-                return ResponseEntity.ok(java.util.Collections.singletonMap("message",
-                                "Migration complete. Updated " + updatedCount
-                                                + " users from ADMIN to EDITOR permission."));
-        }
-
-        /* ===================== */
-        /* Utility Method */
-        /* ===================== */
-
-        /**
-         * Converts a User entity to UserDTO.
-         * Hides password_hash for security reasons.
-         */
-        private UserDTO toDTO(User user) {
-                return new UserDTO(
-                                user.getIdUser(),
-                                user.getLogin(),
-                                user.getRole(),
-                                user.getPermission(),
-                                user.getEnabled());
-        }
+        return null;
+    }
 }

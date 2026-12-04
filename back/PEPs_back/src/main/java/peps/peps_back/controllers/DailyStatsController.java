@@ -1,151 +1,188 @@
-/**
- * @author BOUNOUA Ilyas, VAZEILLE Clément, Anas EL HOUDI
- * @description This file defines the DailyStatsController class, which handles requests for daily interaction statistics.
- * 
- * Multi-profile system:
- * - Uses role to filter daily stats by profile
- */
 package peps.peps_back.controllers;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import javax.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.InsufficientAuthenticationException;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
 import peps.peps_back.domain.Interaction;
-import peps.peps_back.repositories.InteractionRepository;
+import peps.peps_back.domain.Species;
+import peps.peps_back.dto.DailyDataDTO;
+import peps.peps_back.services.InteractionService;
+import peps.peps_back.services.UserService;
 
-import java.util.*;
-import java.text.SimpleDateFormat;
-import java.util.Calendar;
-
+/**
+ * REST controller providing hourly and daily interaction histograms
+ * ({@code /daily-stats}) with multi-species isolation.
+ *
+ * @author Franco Valdebenito
+ * @version 2.0
+ */
 @RestController
 @RequestMapping("/daily-stats")
-@CrossOrigin(origins = "http://localhost:4200")
 public class DailyStatsController {
 
+    private static final DateTimeFormatter DAY_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
+    private static final int START_HOUR = 8;
+    private static final int END_HOUR = 20;
+    private static final int GLOBAL_QUERY_LIMIT = 10000;
+
+    private final InteractionService interactionService;
+    private final UserService userService;
+
+    /**
+     * Constructor for dependency injection.
+     *
+     * @param interactionService service querying enclosure interactions
+     * @param userService        service resolving supervised species per user
+     */
     @Autowired
-    private InteractionRepository interactionRepository;
-    
-    public DailyStatsController(InteractionRepository interactionRepository)
-    {
-        this.interactionRepository = interactionRepository;
+    public DailyStatsController(
+            InteractionService interactionService,
+            UserService userService) {
+        this.interactionService = interactionService;
+        this.userService = userService;
     }
 
     /**
-     * Returns daily stats.
-     * 
-     * @param role Role to filter by (e.g., 'dauphin', 'aras'). If null, returns
-     *             all.
-     * @author Anas EL HOUDI
-     */
-    /**
-     * Returns daily stats.
-     * 
-     * @param role      Role to filter by (e.g., 'dauphin', 'aras'). If null,
-     *                  returns
-     *                  all.
-     * @param startDate Optional start date (ISO format).
-     * @param endDate   Optional end date (ISO format).
-     * @author Anas EL HOUDI
+     * Returns hourly buckets ({@code 8h..20h}) for single-day ranges or daily buckets
+     * ({@code yyyy-MM-dd}) for multi-day ranges. Defaults to the current day if dates are omitted.
+     *
+     * @param speciesId optional species identifier filter
+     * @param startDate optional inclusive start timestamp
+     * @param endDate   optional inclusive end timestamp
+     * @param request   current HTTP request carrying JWT security attributes
+     * @return {@code 200 OK} with ordered {@link DailyDataDTO} list
      */
     @GetMapping
     public ResponseEntity<List<DailyDataDTO>> getDailyStats(
-            @RequestParam(required = false) String role,
-            @RequestParam(required = false) String startDate,
-            @RequestParam(required = false) String endDate) {
+            @RequestParam(value = "speciesId", required = false) Integer speciesId,
+            @RequestParam(value = "startDate", required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime startDate,
+            @RequestParam(value = "endDate", required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime endDate,
+            HttpServletRequest request) {
+        AuthenticatedActor actor = requireAuthenticatedUser(request);
 
-        List<Interaction> interactions;
+        LocalDateTime effectiveStart;
+        LocalDateTime effectiveEnd;
+        if (startDate != null && endDate != null) {
+            effectiveStart = startDate;
+            effectiveEnd = endDate;
+        } else {
+            LocalDate today = LocalDate.now();
+            effectiveStart = today.atStartOfDay();
+            effectiveEnd = today.atTime(23, 59, 59);
+        }
 
-        try {
-            SimpleDateFormat isoFormat = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss");
-            java.util.Date start;
-            java.util.Date end;
+        if (effectiveEnd.isBefore(effectiveStart)) {
+            throw new IllegalArgumentException("endDate must not be earlier than startDate.");
+        }
 
-            if (startDate != null && !startDate.isEmpty() && endDate != null && !endDate.isEmpty()) {
-                start = isoFormat.parse(startDate);
-                end = isoFormat.parse(endDate);
-            } else {
-                // Default to Today if no dates provided
-                Calendar cal = Calendar.getInstance();
-                cal.set(Calendar.HOUR_OF_DAY, 0);
-                cal.set(Calendar.MINUTE, 0);
-                cal.set(Calendar.SECOND, 0);
-                cal.set(Calendar.MILLISECOND, 0);
-                start = cal.getTime();
+        Set<Integer> targetSpeciesIds = resolveAuthorizedSpeciesScope(actor, speciesId);
 
-                cal.set(Calendar.HOUR_OF_DAY, 23);
-                cal.set(Calendar.MINUTE, 59);
-                cal.set(Calendar.SECOND, 59);
-                end = cal.getTime();
+        List<Interaction> interactions = fetchScopedInteractions(targetSpeciesIds).stream()
+                .filter(i -> i.getTriggeredAt() != null
+                        && !i.getTriggeredAt().isBefore(effectiveStart)
+                        && !i.getTriggeredAt().isAfter(effectiveEnd))
+                .collect(Collectors.toList());
+
+        boolean isMultiDay = ChronoUnit.HOURS.between(effectiveStart, effectiveEnd) > 24;
+        Map<String, Integer> buckets = new LinkedHashMap<>();
+
+        if (!isMultiDay) {
+            for (int hour = START_HOUR; hour <= END_HOUR; hour++) {
+                buckets.put(hour + "h", 0);
             }
-
-            // Filter by role and date
-            if (role != null && !role.isEmpty()) {
-                interactions = interactionRepository.findByOwnerRoleAndTimeLancementBetween(role.toLowerCase(), start,
-                        end);
-            } else {
-                interactions = interactionRepository.findByTimeLancementBetween(start, end);
-            }
-
-            long durationInMillis = end.getTime() - start.getTime();
-            boolean isMultiDay = durationInMillis > (24 * 60 * 60 * 1000) + 1000; // Add buffer
-
-            Map<String, Integer> counts = new LinkedHashMap<>();
-            List<DailyDataDTO> result = new ArrayList<>();
-
-            if (!isMultiDay) {
-                // Hourly grouping (1-hour resolution)
-                // Range: 8h to 20h
-                for (int hour = 8; hour <= 20; hour++) {
-                    counts.put(hour + "h", 0);
-                }
-
-                SimpleDateFormat hourFormat = new SimpleDateFormat("H");
-                for (Interaction interaction : interactions) {
-                    int hour = Integer.parseInt(hourFormat.format(interaction.getTimeLancement()));
-                    // Check if hour is within our tracked range
-                    if (hour >= 8 && hour <= 20) {
-                        String key = hour + "h";
-                        counts.put(key, counts.get(key) + 1);
-                    }
-                }
-
-                for (int hour = 8; hour <= 20; hour++) {
+            for (Interaction interaction : interactions) {
+                int hour = interaction.getTriggeredAt().getHour();
+                if (hour >= START_HOUR && hour <= END_HOUR) {
                     String key = hour + "h";
-                    result.add(new DailyDataDTO(key, counts.get(key)));
-                }
-
-            } else {
-                // Daily grouping
-                SimpleDateFormat dayFormat = new SimpleDateFormat("yyyy-MM-dd");
-
-                // Initialize map with all days in range (optional, for gaps) or just raw data
-                // For simplicity, we'll just group existing data first.
-                // Better UX: Fill gaps with 0.
-
-                Calendar current = Calendar.getInstance();
-                current.setTime(start);
-                while (!current.getTime().after(end)) {
-                    counts.put(dayFormat.format(current.getTime()), 0);
-                    current.add(Calendar.DATE, 1);
-                }
-
-                for (Interaction interaction : interactions) {
-                    String dayKey = dayFormat.format(interaction.getTimeLancement());
-                    if (counts.containsKey(dayKey)) {
-                        counts.put(dayKey, counts.get(dayKey) + 1);
-                    }
-                }
-
-                for (Map.Entry<String, Integer> entry : counts.entrySet()) {
-                    result.add(new DailyDataDTO(entry.getKey(), entry.getValue()));
+                    buckets.put(key, buckets.get(key) + 1);
                 }
             }
+        } else {
+            LocalDate currentDay = effectiveStart.toLocalDate();
+            LocalDate lastDay = effectiveEnd.toLocalDate();
+            while (!currentDay.isAfter(lastDay)) {
+                buckets.put(currentDay.format(DAY_FORMATTER), 0);
+                currentDay = currentDay.plusDays(1);
+            }
+            for (Interaction interaction : interactions) {
+                String dayKey = interaction.getTriggeredAt().toLocalDate().format(DAY_FORMATTER);
+                if (buckets.containsKey(dayKey)) {
+                    buckets.put(dayKey, buckets.get(dayKey) + 1);
+                }
+            }
+        }
 
-            return ResponseEntity.ok(result);
+        List<DailyDataDTO> result = new ArrayList<>(buckets.size());
+        for (Map.Entry<String, Integer> entry : buckets.entrySet()) {
+            result.add(new DailyDataDTO(entry.getKey(), entry.getValue()));
+        }
+        return ResponseEntity.ok(result);
+    }
 
-        } catch (Exception e) {
-            e.printStackTrace();
-            return ResponseEntity.badRequest().build();
+    private List<Interaction> fetchScopedInteractions(Set<Integer> targetSpeciesIds) {
+        if (targetSpeciesIds == null) {
+            return interactionService.getInteractions(0, GLOBAL_QUERY_LIMIT).getContent();
+        }
+        return targetSpeciesIds.stream()
+                .flatMap(id -> interactionService.getInteractionsBySpecies(id).stream())
+                .collect(Collectors.toList());
+    }
+
+    private Set<Integer> resolveAuthorizedSpeciesScope(
+            AuthenticatedActor actor,
+            Integer requestedSpeciesId) {
+        if (UserService.ROLE_ADMIN.equals(actor.role)) {
+            return (requestedSpeciesId != null) ? Set.of(requestedSpeciesId) : null;
+        }
+        Set<Integer> allowedIds = userService.getUserSpecies(actor.userId).stream()
+                .map(Species::getSpeciesId)
+                .collect(Collectors.toSet());
+
+        if (requestedSpeciesId != null) {
+            if (!allowedIds.contains(requestedSpeciesId)) {
+                throw new AccessDeniedException(
+                        "Access denied: user is not authorized for species ID " + requestedSpeciesId);
+            }
+            return Set.of(requestedSpeciesId);
+        }
+        return allowedIds;
+    }
+
+    private AuthenticatedActor requireAuthenticatedUser(HttpServletRequest request) {
+        Object userIdAttr = request.getAttribute("userId");
+        Object roleAttr = request.getAttribute("role");
+        if (!(userIdAttr instanceof Number) || roleAttr == null) {
+            throw new InsufficientAuthenticationException("Authentication required to view daily stats.");
+        }
+        return new AuthenticatedActor(((Number) userIdAttr).intValue(), roleAttr.toString());
+    }
+
+    private static final class AuthenticatedActor {
+        private final Integer userId;
+        private final String role;
+
+        private AuthenticatedActor(Integer userId, String role) {
+            this.userId = userId;
+            this.role = role;
         }
     }
 }
