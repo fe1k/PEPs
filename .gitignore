@@ -26,3 +26,12 @@ back/PEPs_back/target/*
 *.iws
 *.ipr
 out/
+
+# Virtual Environnement
+.venv/
+
+# Python & pytest cache
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
