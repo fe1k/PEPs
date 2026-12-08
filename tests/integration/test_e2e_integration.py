@@ -130,7 +130,7 @@ def test_05_async_audio_pipeline_redis_to_minio():
     wav_bytes = generate_test_wav()
     unique_name = f"E2E_Tone_{uuid.uuid4().hex[:6]}"
     files = {"file": (f"{unique_name}.wav", wav_bytes, "audio/wav")}
-    data = {"name": unique_namec, "soundType": "AMBIENT"}
+    data = {"name": unique_name, "soundType": "AMBIENT"}
 
     # Upload triggers 202 Accepted and publishes job to Redis stream
     upload = session.post(f"{BASE_URL}/sounds", files=files, data=data, timeout=10)
