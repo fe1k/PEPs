@@ -36,7 +36,7 @@ import static org.mockito.Mockito.when;
  * Unit tests for {@link SoundService}.
  *
  * @author Franco Valdebenito
- * @version 1.0
+ * @version 1.1
  */
 @ExtendWith(MockitoExtension.class)
 class SoundServiceTest {
@@ -182,7 +182,7 @@ class SoundServiceTest {
                 eq((long) sampleAudioBytes.length)))
                 .thenReturn("GENERAL/Jungle_Dawn_123.mp3");
 
-        when(soundRepository.save(any(Sound.class))).thenAnswer(invocation -> {
+        when(soundRepository.saveAndFlush(any(Sound.class))).thenAnswer(invocation -> {
             Sound s = invocation.getArgument(0);
             s.setSoundId(15);
             return s;
@@ -218,7 +218,7 @@ class SoundServiceTest {
                 anyLong()))
                 .thenReturn("category/test_key");
 
-        when(soundRepository.save(any(Sound.class))).thenAnswer(invocation -> {
+        when(soundRepository.saveAndFlush(any(Sound.class))).thenAnswer(invocation -> {
             Sound s = invocation.getArgument(0);
             s.setSoundId(20);
             return s;
@@ -263,7 +263,7 @@ class SoundServiceTest {
                 () -> soundService.registerNewSound("Valid", "Ambient", "flac", 10, sampleAudioBytes));
 
         verify(minioStorageService, never()).uploadSound(any(), any(), any(), any(), any(), anyLong());
-        verify(soundRepository, never()).save(any());
+        verify(soundRepository, never()).saveAndFlush(any());
         verify(audioJobPublisher, never()).publishUploadJob(any(), any(), any(), any(), any());
     }
 
@@ -282,7 +282,7 @@ class SoundServiceTest {
         assertThrows(IllegalStateException.class,
                 () -> soundService.registerNewSound("Broken_Upload", sampleAudioBytes));
 
-        verify(soundRepository, never()).save(any());
+        verify(soundRepository, never()).saveAndFlush(any());
         verify(audioJobPublisher, never()).publishUploadJob(any(), any(), any(), any(), any());
     }
 
@@ -297,7 +297,7 @@ class SoundServiceTest {
                 any(InputStream.class),
                 anyLong()))
                 .thenReturn("GENERAL/Broken_Audio_999.mp3");
-        when(soundRepository.save(any(Sound.class)))
+        when(soundRepository.saveAndFlush(any(Sound.class)))
                 .thenThrow(new IllegalStateException("PostgreSQL constraint failure"));
 
         assertThrows(IllegalStateException.class,
@@ -318,7 +318,7 @@ class SoundServiceTest {
                 any(InputStream.class),
                 anyLong()))
                 .thenReturn("GENERAL/Orphan_Audio_999.mp3");
-        when(soundRepository.save(any(Sound.class)))
+        when(soundRepository.saveAndFlush(any(Sound.class)))
                 .thenThrow(new IllegalStateException("DB down"));
         doThrow(new Exception("Cleanup failed"))
                 .when(minioStorageService).deleteSound("GENERAL/Orphan_Audio_999.mp3");

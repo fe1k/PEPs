@@ -21,7 +21,7 @@ import peps.peps_back.repositories.SoundRepository;
  * in PostgreSQL, and asynchronous job dispatch via Redis Streams.
  *
  * @author Franco Valdebenito
- * @version 1.0
+ * @version 1.1
  */
 @Service
 public class SoundService {
@@ -202,7 +202,7 @@ public class SoundService {
                     minioKey,
                     durationSeconds
             );
-            Sound savedSound = soundRepository.save(sound);
+            Sound savedSound = soundRepository.saveAndFlush(sound);
 
             String jobId = UUID.randomUUID().toString();
             String audioBase64 = Base64.getEncoder().encodeToString(fileBytes);
