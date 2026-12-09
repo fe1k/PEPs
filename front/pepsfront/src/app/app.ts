@@ -11,13 +11,14 @@
  * - /users and /audit-logs menu items are only shown to admins.
  * - Route guards enforce the same rules at the URL level.
  */
-import { Component, computed, signal, inject, PLATFORM_ID } from '@angular/core';
+import { Component, computed, signal, inject } from '@angular/core';
 import { RouterOutlet, RouterLink, RouterLinkActive, Router } from '@angular/router';
 import { MatSidenavModule } from '@angular/material/sidenav';
 import { MatListModule } from '@angular/material/list';
 import { MatToolbarModule } from '@angular/material/toolbar';
 import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { AuthService } from './services/auth';
 
 @Component({
@@ -32,6 +33,7 @@ import { AuthService } from './services/auth';
     MatToolbarModule,
     MatIconModule,
     MatButtonModule,
+    MatTooltipModule,
   ],
   templateUrl: './app.html',
   styleUrls: ['./app.css'],
