@@ -20,13 +20,11 @@ import { AuthService } from '../../services/auth';
 import { Interaction, formatDateTime, toDate } from '../../models/interfaces';
 import { MatSelectModule } from '@angular/material/select';
 import { MatFormFieldModule } from '@angular/material/form-field';
-
-/** Number of interactions fetched from the paginated endpoint. */
-const FETCH_SIZE = 1000;
+import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 
 @Component({
   selector: 'app-interactions',
-  imports: [CommonModule, FormsModule, MatCardModule, MatRadioModule, MatButtonModule, MatIconModule, MatTableModule, MatSelectModule, MatFormFieldModule],
+  imports: [CommonModule, FormsModule, MatCardModule, MatRadioModule, MatButtonModule, MatIconModule, MatTableModule, MatSelectModule, MatFormFieldModule, MatPaginatorModule],
   templateUrl: './interactions.html',
   styleUrl: './interactions.css',
 })
@@ -44,6 +42,11 @@ export class Interactions implements OnInit {
   interactions = signal<Interaction[]>([]);
   totalElements = signal(0);
   displayedColumns: string[] = ['date', 'species', 'module', 'sound', 'type'];
+
+  // Table pagination (client side, over the filtered list)
+  readonly pageSizeOptions = [25, 50, 100];
+  pageIndex = signal(0);
+  pageSize = signal(25);
 
   filteredInteractions = computed(() => {
     const f = this.filter();
@@ -69,6 +72,12 @@ export class Interactions implements OnInit {
     return all;
   });
 
+  /** Rows shown on the current table page. */
+  pagedInteractions = computed(() => {
+    const start = this.pageIndex() * this.pageSize();
+    return this.filteredInteractions().slice(start, start + this.pageSize());
+  });
+
   ngOnInit() {
     this.loadData();
   }
@@ -78,21 +87,14 @@ export class Interactions implements OnInit {
       [...list].sort((a, b) =>
         (toDate(b.triggeredAt)?.getTime() ?? 0) - (toDate(a.triggeredAt)?.getTime() ?? 0));
 
-    if (this.selectedSpeciesId !== null) {
-      this.api.getInteractionsBySpecies(this.selectedSpeciesId).subscribe({
-        next: (data) => {
-          this.interactions.set(sortNewestFirst(data));
-          this.totalElements.set(data.length);
-        },
-        error: (err) => console.error('Error loading interactions:', err)
-      });
-      return;
-    }
+    const source$ = this.selectedSpeciesId !== null
+      ? this.api.getInteractionsBySpecies(this.selectedSpeciesId)
+      : this.api.getAllInteractions();
 
-    this.api.getInteractions(0, FETCH_SIZE).subscribe({
-      next: (page) => {
-        this.interactions.set(sortNewestFirst(page.content));
-        this.totalElements.set(page.totalElements);
+    source$.subscribe({
+      next: (data) => {
+        this.interactions.set(sortNewestFirst(data));
+        this.totalElements.set(data.length);
       },
       error: (err) => console.error('Error loading interactions:', err)
     });
@@ -100,11 +102,18 @@ export class Interactions implements OnInit {
 
   onSpeciesChange(speciesId: number | null) {
     this.selectedSpeciesId = speciesId;
+    this.pageIndex.set(0);
     this.loadData();
   }
 
   setFilter(newFilter: string) {
     this.filter.set(newFilter);
+    this.pageIndex.set(0);
+  }
+
+  onPage(event: PageEvent) {
+    this.pageIndex.set(event.pageIndex);
+    this.pageSize.set(event.pageSize);
   }
 
   exportAsCsv() {

@@ -30,8 +30,8 @@ describe('Interactions', () => {
   ];
 
   beforeEach(async () => {
-    api = jasmine.createSpyObj<ApiService>('ApiService', ['getInteractions', 'getInteractionsBySpecies']);
-    api.getInteractions.and.returnValue(of({ content: data, totalElements: 3, totalPages: 1, number: 0, size: 1000 }));
+    api = jasmine.createSpyObj<ApiService>('ApiService', ['getAllInteractions', 'getInteractionsBySpecies']);
+    api.getAllInteractions.and.returnValue(of(data));
     api.getInteractionsBySpecies.and.returnValue(of([data[1]]));
 
     await TestBed.configureTestingModule({
@@ -48,8 +48,8 @@ describe('Interactions', () => {
     fixture.detectChanges();
   });
 
-  it('should load the paginated endpoint and sort newest first', () => {
-    expect(api.getInteractions).toHaveBeenCalled();
+  it('should load every interaction and sort newest first', () => {
+    expect(api.getAllInteractions).toHaveBeenCalled();
     expect(component.interactions().map(i => i.interactionId)).toEqual([2, 3, 1]);
     expect(component.totalElements()).toBe(3);
   });
@@ -62,6 +62,16 @@ describe('Interactions', () => {
   it('should filter today', () => {
     component.setFilter('today');
     expect(component.filteredInteractions().map(i => i.interactionId)).toEqual([2]);
+  });
+
+  it('should paginate the table and go back to the first page when the filter changes', () => {
+    const many = Array.from({ length: 60 }, (_, i) => interaction(100 + i, toLocalIso(now)));
+    component.interactions.set(many);
+    expect(component.pagedInteractions().length).toBe(25);
+    component.onPage({ pageIndex: 2, pageSize: 25, length: 60 });
+    expect(component.pagedInteractions().length).toBe(10);
+    component.setFilter('today');
+    expect(component.pageIndex()).toBe(0);
   });
 
   it('should use the species endpoint when a species is selected', () => {

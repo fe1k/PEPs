@@ -8,7 +8,7 @@
  */
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { Observable } from 'rxjs';
+import { Observable, forkJoin, map, of, switchMap } from 'rxjs';
 import {
   AuditLog,
   CreateUserDTO,
@@ -68,6 +68,23 @@ export class ApiService {
   getInteractions(page = 0, size = 20): Observable<Page<Interaction>> {
     const params = this.buildParams({ page, size });
     return this.http.get<Page<Interaction>>(`${this.baseUrl}/interactions`, { ...this.options, params });
+  }
+
+  /**
+   * Every interaction visible to the current user, fetched page by page so that
+   * nothing is silently cut off when the history grows.
+   */
+  getAllInteractions(pageSize = 500): Observable<Interaction[]> {
+    return this.getInteractions(0, pageSize).pipe(
+      switchMap(first => {
+        if (first.totalPages <= 1) return of(first.content);
+        const rest = Array.from({ length: first.totalPages - 1 }, (_, i) =>
+          this.getInteractions(i + 1, pageSize));
+        return forkJoin(rest).pipe(
+          map(pages => first.content.concat(...pages.map(p => p.content))),
+        );
+      }),
+    );
   }
 
   getInteractionsBySpecies(speciesId: number): Observable<Interaction[]> {

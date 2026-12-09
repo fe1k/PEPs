@@ -55,6 +55,19 @@ describe('ApiService', () => {
       req.flush({ content: [{ interactionId: 1 }], totalElements: 1, totalPages: 1, number: 2, size: 50 });
     });
 
+    it('should fetch every page of interactions', () => {
+      let result: any[] = [];
+      service.getAllInteractions(2).subscribe(list => (result = list));
+      const page = (n: number, ids: number[]) =>
+        ({ content: ids.map(interactionId => ({ interactionId })), totalElements: 5, totalPages: 3, number: n, size: 2 });
+
+      httpMock.expectOne(r => r.url === `${BASE_URL}/interactions` && r.params.get('page') === '0').flush(page(0, [1, 2]));
+      httpMock.expectOne(r => r.url === `${BASE_URL}/interactions` && r.params.get('page') === '1').flush(page(1, [3, 4]));
+      httpMock.expectOne(r => r.url === `${BASE_URL}/interactions` && r.params.get('page') === '2').flush(page(2, [5]));
+
+      expect(result.map(i => i.interactionId)).toEqual([1, 2, 3, 4, 5]);
+    });
+
     it('should get interactions by species', () => {
       service.getInteractionsBySpecies(3).subscribe();
       httpMock.expectOne(`${BASE_URL}/interactions/species/3`).flush([]);
