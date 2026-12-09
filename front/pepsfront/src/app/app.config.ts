@@ -4,12 +4,14 @@
  * - provideRouter with withComponentInputBinding: allows route params (:id) to be
  *   bound directly as @Input() on components (used by ModuleDetail).
  * - withRouterConfig paramsInheritanceStrategy: child routes inherit parent params.
+ * - sessionExpiredInterceptor: sends the user back to /login when the backend answers 401.
  */
 import { ApplicationConfig, provideBrowserGlobalErrorListeners, provideZonelessChangeDetection } from '@angular/core';
 import { provideRouter, withComponentInputBinding, withRouterConfig } from '@angular/router';
-import { provideHttpClient, withFetch } from '@angular/common/http';
+import { provideHttpClient, withFetch, withInterceptors } from '@angular/common/http';
 
 import { routes } from './app.routes';
+import { sessionExpiredInterceptor } from './interceptors/session-expired.interceptor';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -20,6 +22,6 @@ export const appConfig: ApplicationConfig = {
       withComponentInputBinding(),
       withRouterConfig({ paramsInheritanceStrategy: 'always' })
     ),
-    provideHttpClient(withFetch()),
+    provideHttpClient(withFetch(), withInterceptors([sessionExpiredInterceptor])),
   ],
 };

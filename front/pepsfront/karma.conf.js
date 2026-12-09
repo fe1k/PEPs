@@ -6,8 +6,8 @@ module.exports = function (config) {
   // 1. Detect if we are running on GitHub Actions
   const isCI = process.env.CI === 'true';
 
-  // 2. Only force the local path if NOT in CI (GitHub Actions)
-  if (!isCI) {
+  // 2. Only force the local Brave path on its author's Windows laptop (not in CI, not when CHROME_BIN is set)
+  if (!isCI && !process.env.CHROME_BIN && process.platform === 'win32') {
      // You can keep your local Brave path here for your own laptop
      process.env.CHROME_BIN = String.raw`C:\Users\Ilyas\AppData\Local\BraveSoftware\Brave-Browser\Application\brave.exe`;
   }

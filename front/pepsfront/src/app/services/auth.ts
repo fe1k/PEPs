@@ -153,6 +153,11 @@ export class AuthService {
     this.logoutLocally();
   }
 
+  /** Called when the backend rejects the jwt cookie (401): clears the local session only. */
+  expireSession(): void {
+    this.logoutLocally();
+  }
+
   private logoutLocally(): void {
     this.isLoggedIn.set(false);
     this.userId.set(null);
