@@ -76,7 +76,7 @@
             @for(item of paginatedChartData; track item.time) {
             <div class="bar-wrapper">
               <!-- Tooltip on the bar -->
-              <div class="bar" [style.height.%]="(item.count / 30) * 100"
+              <div class="bar" [style.height.%]="barHeight(item.count)"
                 [matTooltip]="item.time + ': ' + item.count + ' interactions'">
               </div>
             </div>

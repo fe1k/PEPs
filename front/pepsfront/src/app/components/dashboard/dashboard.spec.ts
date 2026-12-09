@@ -65,6 +65,25 @@ describe('Dashboard', () => {
     expect(component.formatLabel('2024-10-25')).toBe('25/10');
   });
 
+  it('should scale bars against the highest count of the period', () => {
+    component.dailyChartData.set([{ time: '8h', count: 50 }, { time: '9h', count: 200 }, { time: '10h', count: 0 }]);
+    expect(component.barHeight(200)).toBe(100);
+    expect(component.barHeight(50)).toBe(25);
+    expect(component.barHeight(0)).toBe(0);
+  });
+
+  it('should keep small non-zero bars visible', () => {
+    component.dailyChartData.set([{ time: '8h', count: 1 }, { time: '9h', count: 1000 }]);
+    expect(component.barHeight(1)).toBe(2);
+  });
+
+  it('should request 7 days including today for the week period', () => {
+    component.selectedPeriod = 'week';
+    const { start, end } = component.getPeriodDates();
+    const days = Math.round((new Date(end).getTime() - new Date(start).getTime()) / 86_400_000);
+    expect(days).toBe(7);
+  });
+
   it('should paginate monthly data', () => {
     component.dailyChartData.set(Array.from({ length: 20 }, (_, i) => ({ time: `2024-01-${i + 1}`, count: i })));
     component.selectedPeriod = 'month';
