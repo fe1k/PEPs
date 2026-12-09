@@ -50,7 +50,7 @@ export class App {
     });
   }
 
-  /** True once the session check from sessionStorage has completed (prevents login flash on SSR). */
+  /** True once the session has been checked against the backend (prevents a login flash on refresh). */
   isInitialized = computed(() => this.authService.isInitialized());
 
   /** True when a valid session exists. Controls sidenav/toolbar visibility. */

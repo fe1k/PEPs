@@ -1,5 +1,5 @@
 @if (!isInitialized()) {
-<!-- Prevent flash: show nothing until session check is complete (SSR hydration) -->
+<!-- Prevent flash: show nothing until the session check is complete -->
 } @else if (showShell()) {
 <mat-sidenav-container class="app-container">
   <mat-sidenav [opened]="isSidenavOpen()" mode="side" class="sidenav">

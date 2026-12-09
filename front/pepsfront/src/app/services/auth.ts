@@ -40,7 +40,7 @@ export class AuthService {
   private readonly userLogin = signal<string>('');
   private readonly userRole = signal<string>('');
   private readonly species = signal<Species[]>([]);
-  /** True once the session check is complete (prevents login flash on SSR). */
+  /** True once the session check against the backend is complete (prevents a login flash). */
   private readonly initialized = signal(false);
 
   isAuthenticated = this.isLoggedIn.asReadonly();
