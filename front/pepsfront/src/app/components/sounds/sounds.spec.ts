@@ -1,7 +1,7 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { of } from 'rxjs';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { Sounds } from './sounds';
+import { Sounds, PROCESSING_POLL_MS, MAX_PROCESSING_POLLS } from './sounds';
 import { ApiService } from '../../services/api';
 import { AuthService } from '../../services/auth';
 import { Sound } from '../../models/interfaces';
@@ -68,4 +68,50 @@ describe('Sounds', () => {
     expect(fixture.nativeElement.textContent).not.toContain('Ajouter un son');
     expect(fixture.nativeElement.querySelector('button[color="warn"]')).toBeNull();
   });
+});
+
+describe('Sounds processing refresh', () => {
+  it('should refresh the list until every sound is ready', fakeAsync(() => {
+    const ready = SOUNDS.map(s => ({ ...s, ready: true }));
+    const api = jasmine.createSpyObj<ApiService>('ApiService', ['getSounds', 'deleteSound', 'getSoundFileUrl']);
+    api.getSounds.and.returnValues(of(SOUNDS), of(ready));
+    TestBed.configureTestingModule({
+      imports: [Sounds],
+      providers: [
+        { provide: ApiService, useValue: api },
+        { provide: AuthService, useValue: createAuthMock('ROLE_ADMIN') },
+        provideNoopAnimations(),
+      ],
+    });
+    const fixture = TestBed.createComponent(Sounds);
+    fixture.detectChanges();
+    expect(api.getSounds).toHaveBeenCalledTimes(1);
+
+    tick(PROCESSING_POLL_MS);
+    expect(api.getSounds).toHaveBeenCalledTimes(2);
+    expect(fixture.componentInstance.sounds().every(s => s.ready)).toBeTrue();
+
+    tick(PROCESSING_POLL_MS * 3);
+    expect(api.getSounds).toHaveBeenCalledTimes(2);
+    fixture.destroy();
+  }));
+
+  it('should give up after the maximum number of refreshes', fakeAsync(() => {
+    const api = jasmine.createSpyObj<ApiService>('ApiService', ['getSounds', 'deleteSound', 'getSoundFileUrl']);
+    api.getSounds.and.returnValue(of(SOUNDS));
+    TestBed.configureTestingModule({
+      imports: [Sounds],
+      providers: [
+        { provide: ApiService, useValue: api },
+        { provide: AuthService, useValue: createAuthMock('ROLE_ADMIN') },
+        provideNoopAnimations(),
+      ],
+    });
+    const fixture = TestBed.createComponent(Sounds);
+    fixture.detectChanges();
+
+    tick(PROCESSING_POLL_MS * (MAX_PROCESSING_POLLS + 5));
+    expect(api.getSounds).toHaveBeenCalledTimes(MAX_PROCESSING_POLLS + 1);
+    fixture.destroy();
+  }));
 });

@@ -4,7 +4,7 @@
  * Sounds are shared by every species; admins and caretakers can add/delete them.
  * A freshly uploaded sound has ready = false until the async storage worker finishes.
  */
-import { Component, OnInit, signal, computed, inject } from '@angular/core';
+import { Component, DestroyRef, OnInit, signal, computed, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { MatCardModule } from '@angular/material/card';
@@ -18,6 +18,11 @@ import { Sound } from '../../models/interfaces';
 import { SoundAddComponent } from './sound-add/sound-add';
 
 const ALL_TYPES = 'all';
+
+/** While a sound is still being processed, the list is refreshed at this interval. */
+export const PROCESSING_POLL_MS = 3000;
+/** Stop polling after this many refreshes (about 2 minutes) to avoid looping forever. */
+export const MAX_PROCESSING_POLLS = 40;
 
 @Component({
   selector: 'app-sounds',
@@ -34,6 +39,10 @@ export class Sounds implements OnInit {
   private api = inject(ApiService);
   private authService = inject(AuthService);
   private audioService = inject(AudioService);
+  private destroyRef = inject(DestroyRef);
+
+  private pollTimer: ReturnType<typeof setTimeout> | null = null;
+  private pollCount = 0;
 
   readonly canEdit = this.authService.canEdit;
   readonly allTypes = ALL_TYPES;
@@ -56,14 +65,39 @@ export class Sounds implements OnInit {
   });
 
   ngOnInit() {
+    this.destroyRef.onDestroy(() => this.stopPolling());
     this.loadData();
   }
 
   loadData() {
+    this.pollCount = 0;
+    this.fetchSounds();
+  }
+
+  private fetchSounds() {
+    this.stopPolling();
     this.api.getSounds().subscribe({
-      next: (data) => this.sounds.set(data),
+      next: (data) => {
+        this.sounds.set(data);
+        this.pollWhileProcessing();
+      },
       error: (err) => console.error('Error loading sounds:', err),
     });
+  }
+
+  /** Refreshes the list until no sound is still being stored by the async worker. */
+  private pollWhileProcessing() {
+    const processing = this.sounds().some(s => s.ready === false);
+    if (!processing || this.pollCount >= MAX_PROCESSING_POLLS) return;
+    this.pollCount++;
+    this.pollTimer = setTimeout(() => this.fetchSounds(), PROCESSING_POLL_MS);
+  }
+
+  private stopPolling() {
+    if (this.pollTimer !== null) {
+      clearTimeout(this.pollTimer);
+      this.pollTimer = null;
+    }
   }
 
   openAddPage() {
