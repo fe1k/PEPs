@@ -24,6 +24,7 @@ services:
       # Override Windows system env vars with correct Docker container names
       - DB_HOST=database
       - REDIS_HOST=peps-redis
+      - MINIO_ENDPOINT=http://minio:9000
 
   backend-audio:
     environment:
@@ -31,3 +32,4 @@ services:
       # Override Windows system env vars with correct Docker container names
       - DB_HOST=database
       - REDIS_HOST=peps-redis
+      - MINIO_ENDPOINT=http://minio:9000
