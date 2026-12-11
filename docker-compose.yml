@@ -80,6 +80,8 @@ services:
       - REDIS_PASSWORD=${REDIS_PASSWORD}
       - ADMIN_USERNAME=${ADMIN_USERNAME}
       - ADMIN_PASSWORD=${ADMIN_PASSWORD}
+      - JWT_SECRET=${JWT_SECRET}
+      - IOT_API_KEY=${IOT_API_KEY}
     ports:
       - "8080:8080"
     depends_on:
@@ -93,7 +95,7 @@ services:
       - peps-network
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-s", "--max-time", "5", "http://localhost:8080/"]
+      test: ["CMD", "curl", "-f", "-s", "http://localhost:8080/health" ]
       interval: 30s
       timeout: 10s
       retries: 5
@@ -122,6 +124,8 @@ services:
       - REDIS_PASSWORD=${REDIS_PASSWORD}
       - ADMIN_USERNAME=${ADMIN_USERNAME}
       - ADMIN_PASSWORD=${ADMIN_PASSWORD}
+      - JWT_SECRET=${JWT_SECRET}
+      - IOT_API_KEY=${IOT_API_KEY}
     ports:
       - "8081:8080"
     depends_on:
@@ -135,7 +139,7 @@ services:
       - peps-network
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-s", "--max-time", "5", "http://localhost:8080/"]
+      test: ["CMD", "curl", "-f", "-s", "http://localhost:8080/health" ]
       interval: 30s
       timeout: 10s
       retries: 5
