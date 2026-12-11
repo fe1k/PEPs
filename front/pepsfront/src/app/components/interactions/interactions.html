@@ -12,12 +12,14 @@
     </mat-form-field>
     }
 
-    <mat-radio-group class="period-filter" aria-label="Période" [ngModel]="filter()" (ngModelChange)="setFilter($event)">
-      <mat-radio-button value="all">Toutes</mat-radio-button>
-      <mat-radio-button value="today">Aujourd'hui</mat-radio-button>
-      <mat-radio-button value="yesterday">Hier</mat-radio-button>
-      <mat-radio-button value="week">Semaine</mat-radio-button>
-    </mat-radio-group>
+    <mat-form-field appearance="outline" class="filter-field">
+      <mat-label>Période</mat-label>
+      <mat-select [ngModel]="filter()" (ngModelChange)="setFilter($event)">
+        @for (period of periods; track period.value) {
+        <mat-option [value]="period.value">{{ period.label }}</mat-option>
+        }
+      </mat-select>
+    </mat-form-field>
 
     <span class="spacer"></span>
 
@@ -37,26 +39,26 @@
     <app-page-state kind="empty" message="Aucune interaction pour ce filtre." />
     } @else {
     <div class="table-container scrollable">
-      <table mat-table class="data-table" [dataSource]="pagedInteractions()">
+      <table mat-table class="data-table responsive" [dataSource]="pagedInteractions()">
         <ng-container matColumnDef="date">
           <th mat-header-cell *matHeaderCellDef>Date/Heure</th>
-          <td mat-cell *matCellDef="let item">{{ formatDateTime(item.triggeredAt) }}</td>
+          <td mat-cell data-label="Date/Heure" *matCellDef="let item">{{ formatDateTime(item.triggeredAt) }}</td>
         </ng-container>
         <ng-container matColumnDef="species">
           <th mat-header-cell *matHeaderCellDef>Espèce</th>
-          <td mat-cell *matCellDef="let item">{{ item.speciesName ?? '—' }}</td>
+          <td mat-cell data-label="Espèce" *matCellDef="let item">{{ item.speciesName ?? '—' }}</td>
         </ng-container>
         <ng-container matColumnDef="module">
           <th mat-header-cell *matHeaderCellDef>Module</th>
-          <td mat-cell *matCellDef="let item">{{ item.moduleName ?? '—' }}</td>
+          <td mat-cell data-label="Module" *matCellDef="let item">{{ item.moduleName ?? '—' }}</td>
         </ng-container>
         <ng-container matColumnDef="sound">
           <th mat-header-cell *matHeaderCellDef>Son</th>
-          <td mat-cell *matCellDef="let item">{{ item.soundName ?? '—' }}</td>
+          <td mat-cell data-label="Son" *matCellDef="let item">{{ item.soundName ?? '—' }}</td>
         </ng-container>
         <ng-container matColumnDef="type">
           <th mat-header-cell *matHeaderCellDef>Type</th>
-          <td mat-cell *matCellDef="let item"><span class="badge badge-info">{{ item.interactionType }}</span></td>
+          <td mat-cell data-label="Type" *matCellDef="let item"><span class="badge badge-info">{{ item.interactionType }}</span></td>
         </ng-container>
         <tr mat-header-row *matHeaderRowDef="displayedColumns; sticky: true"></tr>
         <tr mat-row *matRowDef="let row; columns: displayedColumns;"></tr>

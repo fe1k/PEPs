@@ -11,7 +11,6 @@ import { Component, OnInit, signal, computed, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { MatCardModule } from '@angular/material/card';
-import { MatRadioModule } from '@angular/material/radio';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTableModule } from '@angular/material/table';
@@ -20,12 +19,15 @@ import { AuthService } from '../../services/auth';
 import { Interaction, formatDateTime, toDate } from '../../models/interfaces';
 import { MatSelectModule } from '@angular/material/select';
 import { MatFormFieldModule } from '@angular/material/form-field';
-import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
+import { MatPaginatorIntl, MatPaginatorModule, PageEvent } from '@angular/material/paginator';
+import { FrenchPaginatorIntl } from '../../paginator-intl';
 import { PageState } from '../shared/page-state/page-state';
 
 @Component({
   selector: 'app-interactions',
-  imports: [CommonModule, FormsModule, MatCardModule, MatRadioModule, MatButtonModule, MatIconModule, MatTableModule, MatSelectModule, MatFormFieldModule, MatPaginatorModule, PageState],
+  imports: [CommonModule, FormsModule, MatCardModule, MatButtonModule, MatIconModule, MatTableModule, MatSelectModule, MatFormFieldModule, MatPaginatorModule, PageState],
+  // Provided here rather than in app.config so the paginator stays out of the initial bundle
+  providers: [{ provide: MatPaginatorIntl, useClass: FrenchPaginatorIntl }],
   templateUrl: './interactions.html',
   styleUrl: './interactions.css',
 })
@@ -40,6 +42,12 @@ export class Interactions implements OnInit {
   selectedSpeciesId: number | null = null;
 
   filter = signal('all');
+  readonly periods = [
+    { value: 'all', label: 'Toutes' },
+    { value: 'today', label: "Aujourd'hui" },
+    { value: 'yesterday', label: 'Hier' },
+    { value: 'week', label: 'Semaine' },
+  ];
   interactions = signal<Interaction[]>([]);
   totalElements = signal(0);
   isLoading = signal(true);

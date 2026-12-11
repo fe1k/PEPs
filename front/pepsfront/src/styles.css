@@ -349,3 +349,92 @@ body { margin: 0; font-family: Roboto, "Helvetica Neue", sans-serif; }
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+/* --- Small screens (< 768px) --- */
+@media (max-width: 767.98px) {
+  /* Filters and main actions take the full width */
+  .page-toolbar > mat-form-field,
+  .page-toolbar > button,
+  .page-toolbar > .filter-chips {
+    flex: 1 1 100%;
+  }
+
+  .page-toolbar > .spacer {
+    display: none;
+  }
+
+  .form-actions {
+    flex-direction: column-reverse;
+  }
+
+  .form-actions button {
+    width: 100%;
+  }
+
+  /* Tables marked .responsive turn into one card per row: each cell shows its
+     column name (data-label) on the left and its value on the right. */
+  .data-table.responsive,
+  .data-table.responsive tbody,
+  .data-table.responsive tr.mat-mdc-row,
+  .data-table.responsive td.mat-mdc-cell {
+    display: block;
+    width: auto;
+  }
+
+  .data-table.responsive thead,
+  .data-table.responsive tr.mat-mdc-header-row {
+    display: none;
+  }
+
+  .table-container.scrollable:has(.responsive) {
+    max-height: none;
+  }
+
+  .data-table.responsive tr.mat-mdc-row {
+    height: auto;
+    margin: 12px;
+    padding: 4px 0;
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    background: var(--card-background);
+  }
+
+  .data-table.responsive tr.mat-mdc-row:nth-child(even),
+  .data-table.responsive tr.mat-mdc-row:hover {
+    background: var(--card-background);
+  }
+
+  .data-table.responsive td.mat-mdc-cell {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    min-height: 40px;
+    padding: 4px 16px;
+    border-bottom: none;
+    text-align: right;
+  }
+
+  .data-table.responsive td.mat-mdc-cell::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    /* Pushes the value (or several action buttons) to the right */
+    margin-right: auto;
+    font-weight: 500;
+    color: var(--text-muted);
+    text-align: left;
+  }
+
+  /* The first cell acts as the card title */
+  .data-table.responsive td.mat-mdc-cell:first-child {
+    font-weight: 600;
+    border-bottom: 1px solid var(--border-color);
+  }
+
+  /* Action buttons: comfortable touch targets */
+  .data-table.responsive .mat-mdc-icon-button {
+    --mat-icon-button-state-layer-size: 44px;
+    width: 44px;
+    height: 44px;
+  }
+}
