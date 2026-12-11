@@ -11,7 +11,7 @@
 
     <nav aria-label="Navigation principale">
       <mat-nav-list class="nav-list">
-        @for (item of mainItems; track item.path) {
+        @for (item of mainItems(); track item.path) {
         <a mat-list-item [routerLink]="item.path" routerLinkActive #rla="routerLinkActive" [activated]="rla.isActive"
           [attr.aria-current]="rla.isActive ? 'page' : null">
           <mat-icon matListItemIcon>{{ item.icon }}</mat-icon>

@@ -119,6 +119,13 @@ describe('App', () => {
       await router.navigateByUrl('/');
       expect(app.isSidenavOpen()).toBe(false);
     });
+
+    it('should add the home page to the menu on small screens only', () => {
+      const app = TestBed.createComponent(App).componentInstance;
+      expect(app.mainItems().some(item => item.path === '/home')).toBe(false);
+      screen.next({ matches: true, breakpoints: {} });
+      expect(app.mainItems()[0].path).toBe('/home');
+    });
   });
 
   describe('Logout', () => {

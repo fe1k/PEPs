@@ -4,6 +4,7 @@
  *
  * Route access levels:
  * - Public:     /login
+ * - Start page: /home on phones, /dashboard otherwise (see layout.ts)
  * - Protected:  all other routes (authGuard)
  * - Admin only: /users, /audit-logs (authGuard + adminGuard)
  *
@@ -14,6 +15,7 @@
 import { Routes } from '@angular/router';
 import { authGuard } from './guards/auth.guard';
 import { adminGuard } from './guards/admin.guard';
+import { startPage } from './layout';
 
 export const routes: Routes = [
     // Public
@@ -24,6 +26,12 @@ export const routes: Routes = [
     },
 
     // Protected — authenticated users (any role)
+    {
+        path: 'home',
+        title: 'Accueil',
+        canActivate: [authGuard],
+        loadComponent: () => import('./components/home/home').then(m => m.Home),
+    },
     {
         path: 'dashboard',
         title: 'Tableau de bord',
@@ -82,6 +90,7 @@ export const routes: Routes = [
     },
 
     // Redirects
-    { path: '', redirectTo: 'dashboard', pathMatch: 'full' },
+    // Start page: /home on a phone, /dashboard on larger screens.
+    { path: '', redirectTo: startPage, pathMatch: 'full' },
     { path: '**', redirectTo: 'dashboard' },
 ];

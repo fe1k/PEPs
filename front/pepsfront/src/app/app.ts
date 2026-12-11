@@ -14,6 +14,7 @@
  * - Desktop: the sidenav sits beside the content and can be collapsed.
  * - Small screens (< 768px): the sidenav opens over the content and closes after navigation.
  * - The toolbar shows the title of the current route (route `title`).
+ * - Phones also get an "Accueil" menu item (components/home), which is their start page.
  */
 import { Component, computed, signal, inject } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -27,12 +28,15 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { AuthService } from './services/auth';
+import { MOBILE_QUERY } from './layout';
 
 interface NavItem {
   path: string;
   label: string;
   icon: string;
 }
+
+const HOME_ITEM: NavItem = { path: '/home', label: 'Accueil', icon: 'home' };
 
 const MAIN_ITEMS: NavItem[] = [
   { path: '/dashboard', label: 'Tableau de bord', icon: 'dashboard' },
@@ -70,7 +74,8 @@ export class App {
   private authService = inject(AuthService);
   private router = inject(Router);
 
-  readonly mainItems = MAIN_ITEMS;
+  /** On a phone the menu starts with the home page. */
+  mainItems = computed(() => (this.isMobile() ? [HOME_ITEM, ...MAIN_ITEMS] : MAIN_ITEMS));
   readonly adminItems = ADMIN_ITEMS;
   readonly accountItem = ACCOUNT_ITEM;
 
@@ -89,7 +94,7 @@ export class App {
 
   /** True below 768px: the sidenav then opens over the content. */
   isMobile = toSignal(
-    inject(BreakpointObserver).observe('(max-width: 767.98px)').pipe(map(state => state.matches)),
+    inject(BreakpointObserver).observe(MOBILE_QUERY).pipe(map(state => state.matches)),
     { initialValue: false },
   );
 

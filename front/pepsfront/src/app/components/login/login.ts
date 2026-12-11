@@ -37,7 +37,7 @@ export class Login implements OnInit {
   ngOnInit() {
     this.preloadBackground('/backgroundlogin.jpg');
 
-    // If we're already authenticated, redirect to the intended page or dashboard.
+    // If we're already authenticated, redirect to the intended page or the start page.
     if (this.authService.isAuthenticated()) {
       const returnUrl = this.getSafeReturnUrl();
       this.router.navigateByUrl(returnUrl);
@@ -53,7 +53,7 @@ export class Login implements OnInit {
     if (url && url.startsWith('/') && !url.startsWith('//')) {
       return url;
     }
-    return '/dashboard';
+    return '/';
   }
 
   preloadBackground(url: string) {
