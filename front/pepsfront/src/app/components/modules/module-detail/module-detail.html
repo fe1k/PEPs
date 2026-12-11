@@ -1,35 +1,45 @@
 @if (isLoading()) {
-<div class="page-content" style="display:flex; justify-content:center; padding:40px;">
-  <mat-spinner diameter="48" />
-</div>
+<app-page-state kind="loading" />
 } @else if (loadError()) {
-<div class="page-content" style="padding:24px; color:var(--mat-warn-color, red);">
-  <p>{{ loadError() }}</p>
-  <button mat-button (click)="onCancel()">Retour aux modules</button>
+<div class="page-content">
+  <app-page-state kind="error" [message]="loadError()" retryLabel="" />
+  <div class="form-actions">
+    <button mat-button (click)="onCancel()">
+      <mat-icon>arrow_back</mat-icon>
+      Retour aux modules
+    </button>
+  </div>
 </div>
 } @else if (module(); as mod) {
 <div class="page-content">
-  <mat-card class="config-card">
-    <mat-card-header style="margin-bottom: 20px">
+  <mat-card class="config-card" appearance="outlined">
+    <mat-card-header>
       <mat-card-title>Configuration : {{ mod.name }}</mat-card-title>
       <mat-card-subtitle>{{ mod.speciesName ?? 'Aucune espèce' }}</mat-card-subtitle>
     </mat-card-header>
     <mat-card-content>
-      <div class="module-info">
-        <p><strong>Adresse IP :</strong> {{ mod.ipAddress ?? '—' }}</p>
-        <p><strong>Statut :</strong> {{ statusLabels[mod.status] ?? mod.status }}
-          @if (mod.isActive === false) { (désactivé) }
-        </p>
-        <p><strong>Batterie :</strong> {{ mod.batteryLevel != null ? mod.batteryLevel + '%' : '—' }}</p>
-        <p><strong>Playlist :</strong> {{ mod.playlistName ?? '—' }}</p>
-        <p><strong>Dernier signal :</strong> {{ formatDateTime(mod.lastSeenAt) }}</p>
+      <div class="module-badges">
+        <span class="badge" [class]="'badge ' + statusBadge(mod.status)">{{ statusLabels[mod.status] ?? mod.status }}</span>
+        @if (mod.isActive === false) {
+        <span class="badge badge-neutral">Désactivé</span>
+        }
       </div>
+      <dl class="info-list">
+        <dt>Adresse IP</dt>
+        <dd>{{ mod.ipAddress ?? '—' }}</dd>
+        <dt>Batterie</dt>
+        <dd>{{ mod.batteryLevel != null ? mod.batteryLevel + ' %' : '—' }}</dd>
+        <dt>Playlist</dt>
+        <dd>{{ mod.playlistName ?? '—' }}</dd>
+        <dt>Dernier signal</dt>
+        <dd>{{ formatDateTime(mod.lastSeenAt) }}</dd>
+      </dl>
 
       <form class="config-form" (ngSubmit)="onSave()">
         <!-- Volume -->
-        <mat-label>Volume</mat-label>
+        <label class="slider-label" for="volume-input">Volume : {{ volume }} %</label>
         <mat-slider min="0" max="100" step="1" discrete [displayWith]="formatVolumeLabel" [disabled]="!canEdit()">
-          <input matSliderThumb [(ngModel)]="volume" name="volume">
+          <input matSliderThumb id="volume-input" [(ngModel)]="volume" name="volume">
         </mat-slider>
 
         <!-- Mode -->
@@ -42,7 +52,7 @@
           </mat-select>
         </mat-form-field>
 
-        <mat-card-actions>
+        <mat-card-actions align="end">
           @if (canEdit()) {
           <button mat-flat-button color="primary" type="submit" [disabled]="isSaving()">Sauvegarder</button>
           }

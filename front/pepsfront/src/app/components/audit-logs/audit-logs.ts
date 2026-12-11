@@ -8,8 +8,8 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatSelectModule } from '@angular/material/select';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { ApiService } from '../../services/api';
+import { PageState } from '../shared/page-state/page-state';
 import { AuditLog, UserDTO, formatDateTime } from '../../models/interfaces';
 
 const ALL = 'all';
@@ -34,7 +34,7 @@ const ALL = 'all';
         MatSelectModule,
         MatFormFieldModule,
         MatTooltipModule,
-        MatProgressSpinnerModule
+        PageState
     ],
     templateUrl: './audit-logs.html',
     styleUrls: ['./audit-logs.css']
@@ -108,11 +108,13 @@ export class AuditLogsComponent implements OnInit {
         return 'info';
     }
 
+    /** Badge CSS class (see styles.css) for an audit action. */
     getActionClass(action: string): string {
-        if (action.startsWith('CREATE') || action === 'UPLOAD' || action.startsWith('RECORD')) return 'action-create';
-        if (action.startsWith('UPDATE') || action.startsWith('ASSIGN') || action.startsWith('ADD')) return 'action-update';
-        if (action.startsWith('DELETE') || action.endsWith('FAILED')) return 'action-delete';
-        return '';
+        if (action.startsWith('DELETE') || action.endsWith('FAILED')) return 'badge-danger';
+        if (action.startsWith('CREATE') || action === 'UPLOAD' || action.startsWith('RECORD')) return 'badge-success';
+        if (action.startsWith('UPDATE') || action.startsWith('ASSIGN') || action.startsWith('ADD')) return 'badge-warning';
+        if (action.startsWith('EXPORT')) return 'badge-info';
+        return 'badge-neutral';
     }
 
     formatEntityInfo(log: AuditLog): string {

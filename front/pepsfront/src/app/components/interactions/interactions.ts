@@ -21,10 +21,11 @@ import { Interaction, formatDateTime, toDate } from '../../models/interfaces';
 import { MatSelectModule } from '@angular/material/select';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
+import { PageState } from '../shared/page-state/page-state';
 
 @Component({
   selector: 'app-interactions',
-  imports: [CommonModule, FormsModule, MatCardModule, MatRadioModule, MatButtonModule, MatIconModule, MatTableModule, MatSelectModule, MatFormFieldModule, MatPaginatorModule],
+  imports: [CommonModule, FormsModule, MatCardModule, MatRadioModule, MatButtonModule, MatIconModule, MatTableModule, MatSelectModule, MatFormFieldModule, MatPaginatorModule, PageState],
   templateUrl: './interactions.html',
   styleUrl: './interactions.css',
 })
@@ -41,6 +42,8 @@ export class Interactions implements OnInit {
   filter = signal('all');
   interactions = signal<Interaction[]>([]);
   totalElements = signal(0);
+  isLoading = signal(true);
+  loadError = signal('');
   displayedColumns: string[] = ['date', 'species', 'module', 'sound', 'type'];
 
   // Table pagination (client side, over the filtered list)
@@ -91,12 +94,19 @@ export class Interactions implements OnInit {
       ? this.api.getInteractionsBySpecies(this.selectedSpeciesId)
       : this.api.getAllInteractions();
 
+    this.isLoading.set(true);
+    this.loadError.set('');
     source$.subscribe({
       next: (data) => {
         this.interactions.set(sortNewestFirst(data));
         this.totalElements.set(data.length);
+        this.isLoading.set(false);
       },
-      error: (err) => console.error('Error loading interactions:', err)
+      error: (err) => {
+        console.error('Error loading interactions:', err);
+        this.isLoading.set(false);
+        this.loadError.set('Impossible de charger les interactions.');
+      }
     });
   }
 

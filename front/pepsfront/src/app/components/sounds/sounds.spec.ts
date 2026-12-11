@@ -52,7 +52,7 @@ describe('Sounds', () => {
 
   it('should flag sounds still being processed', async () => {
     const { fixture } = await setup('ROLE_SOIGNEUR');
-    expect(fixture.nativeElement.textContent).toContain('en cours de traitement');
+    expect(fixture.nativeElement.textContent).toContain('En cours de traitement');
   });
 
   it('should delete a sound after confirmation', async () => {

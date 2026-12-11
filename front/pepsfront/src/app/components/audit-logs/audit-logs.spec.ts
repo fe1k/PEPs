@@ -56,8 +56,8 @@ describe('AuditLogsComponent', () => {
   });
 
   it('should classify actions', () => {
-    expect(component.getActionClass('UPLOAD')).toBe('action-create');
-    expect(component.getActionClass('UPDATE_CONFIG')).toBe('action-update');
-    expect(component.getActionClass('LOGIN_FAILED')).toBe('action-delete');
+    expect(component.getActionClass('UPLOAD')).toBe('badge-success');
+    expect(component.getActionClass('UPDATE_CONFIG')).toBe('badge-warning');
+    expect(component.getActionClass('LOGIN_FAILED')).toBe('badge-danger');
   });
 });

@@ -1,5 +1,5 @@
 <div class="page-content">
-  <mat-card class="export-card">
+  <mat-card class="export-card" appearance="outlined">
     <mat-card-header>
       <mat-card-title>Export des données</mat-card-title>
       <mat-card-subtitle>Rapport CSV des données d'une espèce sur une période</mat-card-subtitle>
@@ -27,7 +27,7 @@
         </mat-form-field>
 
         @if (error()) {
-        <p class="export-error">{{ error() }}</p>
+        <p class="form-error" role="alert">{{ error() }}</p>
         }
 
         <div class="form-actions">

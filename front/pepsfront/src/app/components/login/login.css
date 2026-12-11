@@ -174,3 +174,9 @@ button[matSuffix] {
     width: 50px;
   }
 }
+/* Shown while the background image loads */
+.login-placeholder {
+  height: 100vh;
+  width: 100%;
+  background: #000;
+}

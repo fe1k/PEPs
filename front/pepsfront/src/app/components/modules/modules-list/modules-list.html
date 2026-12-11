@@ -1,9 +1,7 @@
 <div class="page-content">
-  <div class="modules-header">
-
-    <!-- Species Filter -->
+  <div class="page-toolbar">
     @if (speciesOptions().length > 1) {
-    <mat-form-field appearance="outline" class="profile-select">
+    <mat-form-field appearance="outline" class="filter-field">
       <mat-label>Filtrer par espèce</mat-label>
       <mat-select [ngModel]="selectedSpeciesId" (ngModelChange)="onSpeciesChange($event)">
         <mat-option [value]="null">Toutes les espèces</mat-option>
@@ -13,38 +11,58 @@
       </mat-select>
     </mat-form-field>
     }
-
-    <button mat-button (click)="refreshData()">
+    <span class="spacer"></span>
+    <button mat-stroked-button (click)="refreshData()" [disabled]="isLoading()">
       <mat-icon>refresh</mat-icon>
       Actualiser
     </button>
   </div>
+
+  @if (isLoading()) {
+  <app-page-state kind="loading" />
+  } @else if (loadError()) {
+  <app-page-state kind="error" [message]="loadError()" (retry)="loadData()" />
+  } @else {
   <div class="modules-grid">
     @for (module of modules(); track module.moduleId) {
-    <mat-card class="module-card" tabindex="0" (click)="onModuleClick(module)" (keydown)="onModuleKeydown($event, module)">
+    <mat-card class="module-card" appearance="outlined" tabindex="0" role="link"
+      [attr.aria-label]="'Configurer ' + module.name" (click)="onModuleClick(module)"
+      (keydown)="onModuleKeydown($event, module)">
       <mat-card-header>
-        <mat-icon mat-card-avatar [class]="module.status === 'ONLINE' ? 'icon-active' : 'icon-inactive'">
-          developer_board
-        </mat-icon>
+        <mat-icon mat-card-avatar class="module-icon" [class]="'module-icon ' + statusIconClass(module.status)"
+          aria-hidden="true">developer_board</mat-icon>
         <mat-card-title>{{ module.name }}</mat-card-title>
         <mat-card-subtitle>{{ module.speciesName ?? 'Aucune espèce' }}</mat-card-subtitle>
       </mat-card-header>
       <mat-card-content>
-        <p><strong>IP :</strong> {{ module.ipAddress ?? '—' }}</p>
-        <p><strong>Statut :</strong>
-          <span [class]="module.status === 'ONLINE' ? 'status-active' : 'status-inactive'">
+        <div class="module-badges">
+          <span class="badge" [class]="'badge ' + statusBadge(module.status)">
             {{ statusLabels[module.status] ?? module.status }}
           </span>
-          @if (module.isActive === false) { <span class="status-inactive">(désactivé)</span> }
-        </p>
-        <p><strong>Batterie :</strong> {{ module.batteryLevel != null ? module.batteryLevel + '%' : '—' }}</p>
-        <p><strong>Mode :</strong> {{ module.currentMode ? (modeLabels[module.currentMode] ?? module.currentMode) : '—' }}</p>
-        <p><strong>Playlist :</strong> {{ module.playlistName ?? '—' }}</p>
-        <p><strong>Dernier signal :</strong> {{ formatDateTime(module.lastSeenAt) }}</p>
+          @if (module.isActive === false) {
+          <span class="badge badge-neutral">Désactivé</span>
+          }
+          @if (module.currentMode) {
+          <span class="badge badge-info">{{ modeLabels[module.currentMode] ?? module.currentMode }}</span>
+          }
+        </div>
+        <dl class="info-list">
+          <dt>IP</dt>
+          <dd>{{ module.ipAddress ?? '—' }}</dd>
+          <dt>Batterie</dt>
+          <dd [class.battery-low]="module.batteryLevel != null && module.batteryLevel < lowBattery">
+            {{ module.batteryLevel != null ? module.batteryLevel + ' %' : '—' }}
+          </dd>
+          <dt>Playlist</dt>
+          <dd>{{ module.playlistName ?? '—' }}</dd>
+          <dt>Dernier signal</dt>
+          <dd>{{ formatDateTime(module.lastSeenAt) }}</dd>
+        </dl>
       </mat-card-content>
     </mat-card>
     } @empty {
-    <p>Aucun module à afficher.</p>
+    <app-page-state kind="empty" message="Aucun module à afficher." />
     }
   </div>
+  }
 </div>

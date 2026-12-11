@@ -13,7 +13,8 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatSliderModule } from '@angular/material/slider';
 import { MatSelectModule } from '@angular/material/select';
 import { MatButtonModule } from '@angular/material/button';
-import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { MatIconModule } from '@angular/material/icon';
+import { PageState } from '../../shared/page-state/page-state';
 import { ApiService } from '../../../services/api';
 import { AuthService } from '../../../services/auth';
 import {
@@ -22,6 +23,7 @@ import {
   MODULE_MODE_LABELS,
   MODULE_STATUS_LABELS,
   formatDateTime,
+  moduleStatusBadge,
 } from '../../../models/interfaces';
 
 @Component({
@@ -34,7 +36,8 @@ import {
     MatSliderModule,
     MatSelectModule,
     MatButtonModule,
-    MatProgressSpinnerModule,
+    MatIconModule,
+    PageState,
   ],
   templateUrl: './module-detail.html',
   styleUrl: './module-detail.css',
@@ -50,6 +53,7 @@ export class ModuleDetail implements OnInit {
   readonly modeLabels = MODULE_MODE_LABELS;
   readonly statusLabels = MODULE_STATUS_LABELS;
   readonly formatDateTime = formatDateTime;
+  readonly statusBadge = moduleStatusBadge;
 
   module = signal<Module | null>(null);
   isLoading = signal(true);

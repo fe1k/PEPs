@@ -1,5 +1,5 @@
-<div class="page-content">
-  <mat-card class="add-sound-card">
+<div>
+  <mat-card class="add-sound-card" appearance="outlined">
     <mat-card-header>
       <mat-card-title>Ajouter un nouveau son</mat-card-title>
     </mat-card-header>
@@ -27,7 +27,7 @@
 
         <div class="file-input-container">
           <input type="file" #fileInput accept=".mp3,.wav,.ogg,.m4a" 
-                 (change)="onFileSelected($event)" style="display: none">
+                 (change)="onFileSelected($event)" hidden>
           
           <div class="file-selection-area">
             <button mat-stroked-button type="button" (click)="fileInput.click()">
@@ -45,7 +45,7 @@
         </div>
 
         @if (uploadError()) {
-          <mat-error class="upload-error">{{ uploadError() }}</mat-error>
+          <p class="form-error" role="alert">{{ uploadError() }}</p>
         }
 
         <div class="form-actions">

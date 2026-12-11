@@ -1,81 +1,75 @@
-<div class="page-content sounds-page">
+<div class="page-content">
 
   @if (viewMode() === 'add') {
-  <app-sound-add (cancel)="closeAddPage(false)" (soundAdded)="closeAddPage(true)">
-  </app-sound-add>
-  }
+  <app-sound-add (cancel)="closeAddPage(false)" (soundAdded)="closeAddPage(true)" />
+  } @else {
 
-  @else {
-  <mat-card>
-    <mat-card-header>
-      <mat-card-title>Bibliothèque de Sons</mat-card-title>
-
-      @if (canEdit()) {
-      <button mat-raised-button color="primary" (click)="openAddPage()" class="add-sound-btn">
-        <mat-icon>add</mat-icon>
-        Ajouter un son
+  <div class="page-toolbar">
+    <div class="filter-chips" role="group" aria-label="Filtrer par type">
+      <button mat-button [class.active-filter]="soundTypeFilter() === allTypes"
+        [attr.aria-pressed]="soundTypeFilter() === allTypes" (click)="setSoundTypeFilter(allTypes)">
+        Tous
+      </button>
+      @for (soundType of soundTypes(); track soundType) {
+      <button mat-button [class.active-filter]="soundTypeFilter() === soundType"
+        [attr.aria-pressed]="soundTypeFilter() === soundType" (click)="setSoundTypeFilter(soundType)">
+        {{ soundType }}
       </button>
       }
-    </mat-card-header>
+    </div>
 
-    <mat-card-content>
+    <span class="spacer"></span>
 
-      <div class="filter-buttons">
-        <button mat-button [class.active-filter]="soundTypeFilter() === allTypes" (click)="setSoundTypeFilter(allTypes)">
-          Tous
-        </button>
-        @for (soundType of soundTypes(); track soundType) {
-        <button mat-button [class.active-filter]="soundTypeFilter() === soundType" (click)="setSoundTypeFilter(soundType)">
-          {{ soundType }}
-        </button>
-        }
+    @if (canEdit()) {
+    <button mat-flat-button color="primary" (click)="openAddPage()">
+      <mat-icon>add</mat-icon>
+      Ajouter un son
+    </button>
+    }
+  </div>
+
+  @if (isLoading()) {
+  <app-page-state kind="loading" />
+  } @else if (loadError()) {
+  <app-page-state kind="error" [message]="loadError()" (retry)="loadData()" />
+  } @else if (sounds().length === 0) {
+  <app-page-state kind="empty" message="Aucun son disponible." />
+  } @else if (filteredSounds().length === 0) {
+  <app-page-state kind="empty" message="Aucun son trouvé avec ce filtre." />
+  } @else {
+  <div class="sounds-list">
+    @for (sound of filteredSounds(); track sound.soundId) {
+    <div class="sound-item" [class.playing]="currentlyPlayingId() === sound.soundId">
+      <button mat-icon-button class="play-button" (click)="playSound(sound)" [disabled]="sound.ready === false"
+        [matTooltip]="currentlyPlayingId() === sound.soundId ? 'Arrêter' : 'Écouter'"
+        [attr.aria-label]="(currentlyPlayingId() === sound.soundId ? 'Arrêter ' : 'Écouter ') + sound.name">
+        <mat-icon>{{ currentlyPlayingId() === sound.soundId ? 'stop_circle' : 'play_circle' }}</mat-icon>
+      </button>
+
+      <div class="sound-details">
+        <h3>{{ sound.name }}</h3>
+        <div class="sound-meta">
+          <span class="badge badge-info">{{ sound.soundType }}</span>
+          <span>{{ sound.extension }}</span>
+          <span>·</span>
+          <span>{{ formatDuration(sound.durationSeconds) }}</span>
+          @if (sound.ready === false) {
+          <span class="badge badge-warning"><mat-icon aria-hidden="true">hourglass_top</mat-icon>En cours de traitement</span>
+          }
+        </div>
       </div>
 
-      @if (filteredSounds().length === 0 && sounds().length === 0) {
-      <p class="no-data">Aucun son disponible. Ajoutez-en un !</p>
-      } @else if (filteredSounds().length === 0) {
-      <p class="no-data">Aucun son trouvé avec ce filtre.</p>
-      } @else {
-      <div class="sounds-list">
-        @for (sound of filteredSounds(); track sound.soundId) {
-        <mat-card class="sound-item">
-          <mat-card-content>
-
-            <div class="sound-info">
-              <div class="sound-details">
-                <h3>{{ sound.name }}</h3>
-                <p class="sound-type">
-                  <mat-icon>label</mat-icon>
-                  {{ sound.soundType }}
-                </p>
-                <p class="sound-file">
-                  <mat-icon>audiotrack</mat-icon>
-                  {{ sound.extension }} · {{ formatDuration(sound.durationSeconds) }}
-                  @if (sound.ready === false) { · <em>en cours de traitement…</em> }
-                </p>
-              </div>
-
-              <div class="sound-actions">
-                <button mat-icon-button [color]="currentlyPlayingId() === sound.soundId ? 'accent' : 'primary'"
-                  (click)="playSound(sound)" [disabled]="sound.ready === false"
-                  matTooltip="{{ currentlyPlayingId() === sound.soundId ? 'Arrêter' : 'Écouter' }}">
-                  <mat-icon>{{ currentlyPlayingId() === sound.soundId ? 'stop' : 'play_arrow' }}</mat-icon>
-                </button>
-
-                @if (canEdit()) {
-                <button mat-icon-button color="warn" (click)="deleteSound(sound)" matTooltip="Supprimer">
-                  <mat-icon>delete</mat-icon>
-                </button>
-                }
-              </div>
-            </div>
-          </mat-card-content>
-        </mat-card>
-        }
+      @if (canEdit()) {
+      <div class="sound-actions">
+        <button mat-icon-button class="delete-button" (click)="deleteSound(sound)" matTooltip="Supprimer"
+          [attr.aria-label]="'Supprimer ' + sound.name">
+          <mat-icon>delete</mat-icon>
+        </button>
       </div>
       }
-
-    </mat-card-content>
-  </mat-card>
+    </div>
+    }
+  </div>
+  }
   }
 </div>

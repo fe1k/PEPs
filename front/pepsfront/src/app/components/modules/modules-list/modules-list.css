@@ -1,0 +1,7 @@
+.filter-field {
+  width: 220px;
+}
+
+.modules-grid app-page-state {
+  grid-column: 1 / -1;
+}

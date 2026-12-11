@@ -50,7 +50,7 @@ describe('ModulesList', () => {
     expect(text).toContain('Module Ara 1');
     expect(text).toContain('Macaws');
     expect(text).toContain('En ligne');
-    expect(text).toContain('80%');
+    expect(text).toContain('80 %');
     expect(text).toContain('Aléatoire');
     expect(text).toContain('Playlist Aras');
   });

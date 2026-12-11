@@ -16,6 +16,7 @@ import { AuthService } from '../../services/auth';
 import { AudioService } from '../../services/audio';
 import { Sound } from '../../models/interfaces';
 import { SoundAddComponent } from './sound-add/sound-add';
+import { PageState } from '../shared/page-state/page-state';
 
 const ALL_TYPES = 'all';
 
@@ -31,6 +32,7 @@ export const MAX_PROCESSING_POLLS = 40;
     CommonModule, FormsModule, MatCardModule, MatButtonModule,
     MatIconModule, MatTooltipModule,
     SoundAddComponent,
+    PageState,
   ],
   templateUrl: './sounds.html',
   styleUrl: './sounds.css',
@@ -51,6 +53,9 @@ export class Sounds implements OnInit {
   viewMode = signal<'list' | 'add'>('list');
 
   sounds = signal<Sound[]>([]);
+  /** True only for the first load; background refreshes keep the list visible. */
+  isLoading = signal(true);
+  loadError = signal('');
   soundTypeFilter = signal<string>(ALL_TYPES);
   currentlyPlayingId = this.audioService.currentlyPlayingId;
 
@@ -71,6 +76,7 @@ export class Sounds implements OnInit {
 
   loadData() {
     this.pollCount = 0;
+    this.loadError.set('');
     this.fetchSounds();
   }
 
@@ -79,9 +85,14 @@ export class Sounds implements OnInit {
     this.api.getSounds().subscribe({
       next: (data) => {
         this.sounds.set(data);
+        this.isLoading.set(false);
         this.pollWhileProcessing();
       },
-      error: (err) => console.error('Error loading sounds:', err),
+      error: (err) => {
+        console.error('Error loading sounds:', err);
+        this.isLoading.set(false);
+        this.loadError.set('Impossible de charger les sons.');
+      },
     });
   }
 

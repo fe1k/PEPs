@@ -25,6 +25,7 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { ApiService } from '../../services/api';
+import { PageState } from '../shared/page-state/page-state';
 import { AuthService } from '../../services/auth';
 import { CreateUserDTO, ROLE_LABELS, Species, UpdateUserDTO, UserDTO } from '../../models/interfaces';
 
@@ -47,6 +48,7 @@ const MIN_PASSWORD_LENGTH = 6;
         MatSlideToggleModule,
         MatTooltipModule,
         MatSnackBarModule,
+        PageState,
     ],
     templateUrl: './users.html',
     styleUrl: './users.css'
@@ -64,6 +66,8 @@ export class Users implements OnInit {
     readonly currentUserId = this.authService.currentUserId;
 
     users = signal<UserDTO[]>([]);
+    isLoading = signal(true);
+    loadError = signal('');
     displayedColumns = ['id', 'login', 'role', 'species', 'active', 'actions'];
 
     showForm = signal(false);
@@ -83,6 +87,8 @@ export class Users implements OnInit {
     }
 
     loadUsers(): void {
+        this.isLoading.set(true);
+        this.loadError.set('');
         this.api.getUsers().subscribe({
             next: (users) => {
                 const rank = (u: UserDTO) => {
@@ -91,12 +97,24 @@ export class Users implements OnInit {
                 };
                 this.users.set([...users].sort((a, b) =>
                     rank(a) - rank(b) || a.login.localeCompare(b.login)));
+                this.isLoading.set(false);
             },
             error: (err) => {
                 console.error('Error loading users:', err);
-                this.snackBar.open('Erreur lors du chargement des utilisateurs', 'Fermer', { duration: 3000 });
+                this.isLoading.set(false);
+                this.loadError.set('Impossible de charger les utilisateurs.');
             }
         });
+    }
+
+    /** Badge CSS class (see styles.css) for a role. */
+    roleBadge(role: string): string {
+        switch (role) {
+            case 'ROLE_ADMIN': return 'badge-strong';
+            case 'ROLE_SOIGNEUR': return 'badge-info';
+            case 'ROLE_CHERCHEUR': return 'badge-neutral';
+            default: return 'badge-neutral';
+        }
     }
 
     speciesNames(user: UserDTO): string {
