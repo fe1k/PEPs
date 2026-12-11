@@ -7,11 +7,14 @@
  * - sessionExpiredInterceptor: sends the user back to /login when the backend answers 401.
  */
 import { ApplicationConfig, provideBrowserGlobalErrorListeners, provideZonelessChangeDetection } from '@angular/core';
-import { provideRouter, withComponentInputBinding, withRouterConfig } from '@angular/router';
+import { TitleStrategy, provideRouter, withComponentInputBinding, withRouterConfig } from '@angular/router';
 import { provideHttpClient, withFetch, withInterceptors } from '@angular/common/http';
 
 import { routes } from './app.routes';
 import { sessionExpiredInterceptor } from './interceptors/session-expired.interceptor';
+import { PageTitleStrategy } from './page-title.strategy';
+import { MatPaginatorIntl } from '@angular/material/paginator';
+import { FrenchPaginatorIntl } from './paginator-intl';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -23,5 +26,7 @@ export const appConfig: ApplicationConfig = {
       withRouterConfig({ paramsInheritanceStrategy: 'always' })
     ),
     provideHttpClient(withFetch(), withInterceptors([sessionExpiredInterceptor])),
+    { provide: TitleStrategy, useClass: PageTitleStrategy },
+    { provide: MatPaginatorIntl, useClass: FrenchPaginatorIntl },
   ],
 };

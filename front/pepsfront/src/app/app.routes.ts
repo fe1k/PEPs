@@ -19,42 +19,50 @@ export const routes: Routes = [
     // Public
     {
         path: 'login',
+        title: 'Connexion',
         loadComponent: () => import('./components/login/login').then(m => m.Login),
     },
 
     // Protected — authenticated users (any role)
     {
         path: 'dashboard',
+        title: 'Tableau de bord',
         canActivate: [authGuard],
         loadComponent: () => import('./components/dashboard/dashboard').then(m => m.Dashboard),
     },
     {
         path: 'interactions',
+        title: 'Interactions',
         canActivate: [authGuard],
         loadComponent: () => import('./components/interactions/interactions').then(m => m.Interactions),
     },
     {
         path: 'modules',
+        title: 'Modules',
         canActivate: [authGuard],
         loadComponent: () => import('./components/modules/modules-list/modules-list').then(m => m.ModulesList),
     },
     {
         path: 'modules/:id',
+        title: 'Configuration du module',
         canActivate: [authGuard],
         loadComponent: () => import('./components/modules/module-detail/module-detail').then(m => m.ModuleDetail),
     },
     {
         path: 'sounds',
+        title: 'Sons',
         canActivate: [authGuard],
         loadComponent: () => import('./components/sounds/sounds').then(m => m.Sounds),
     },
     {
         path: 'exports',
+        title: 'Export',
         canActivate: [authGuard],
         loadComponent: () => import('./components/exports/exports').then(m => m.Exports),
     },
     {
         path: 'account',
+        title: 'Mon compte',
         canActivate: [authGuard],
         loadComponent: () => import('./components/account/account').then(m => m.Account),
     },
@@ -62,11 +70,13 @@ export const routes: Routes = [
     // Admin only
     {
         path: 'users',
+        title: 'Utilisateurs',
         canActivate: [authGuard, adminGuard],
         loadComponent: () => import('./components/users/users').then(m => m.Users),
     },
     {
         path: 'audit-logs',
+        title: 'Journal d\'audit',
         canActivate: [authGuard, adminGuard],
         loadComponent: () => import('./components/audit-logs/audit-logs').then(m => m.AuditLogsComponent),
     },
