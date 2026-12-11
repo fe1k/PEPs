@@ -35,8 +35,13 @@ if ! check_service "Proxy" "http://localhost/health"; then
     all_healthy=false
 fi
 
-# Check backend
-if ! check_service "Backend" "http://localhost:8080"; then
+# Check backend-web
+if ! check_service "Backend Web" "http://localhost:8080/health"; then
+    all_healthy=false
+fi
+
+# Check backend-audio
+if ! check_service "Backend Audio" "http://localhost:8081/health"; then
     all_healthy=false
 fi
 
