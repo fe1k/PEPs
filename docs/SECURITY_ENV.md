@@ -8,27 +8,15 @@ This project uses environment variables to manage sensitive configurations. **NE
 
 ### 📁 Files in Repository
 
-1. **`.env.example`** - Empty template (NO default values)
-   - Only variable names
+1. **`.env.example`** - Empty template 
+   - Variable names and default values to change
    - Use as reference to create `.env`
-
-2. **`.env.prod.example`** - Empty template for production
-   - Only variable names
-   - Use as reference to create `.env` in production
-
-3. **`.env.dev`** - Safe values for local development (IGNORED)
-   - 🚫 Now ignored by .gitignore
-   - Use as reference to create your local `.env`
-   - Contains development values that are NOT secrets
 
 ### 🚫 Files BLOCKED by .gitignore
 
 The following files should **NEVER** be committed:
 
 - `.env` - Real configuration file
-- `.env.local` - Local configuration
-- `.env.*.local` - Any local variant
-- `.env.production` - Production configuration
 
 ## How to Configure
 
@@ -55,7 +43,7 @@ nano .env
 
 ```bash
 # Copy production template
-cp .env.prod.example .env
+cp .env.example .env
 
 # Edit with REAL production credentials
 nano .env
