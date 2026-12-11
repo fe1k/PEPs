@@ -99,6 +99,16 @@ export const MODULE_STATUS_LABELS: Partial<Record<string, string>> = {
   ERROR: 'Erreur',
 };
 
+/** Badge CSS class (see styles.css) for a module status. */
+export function moduleStatusBadge(status: string | null | undefined): string {
+  switch (status) {
+    case 'ONLINE': return 'badge-success';
+    case 'OFFLINE': return 'badge-warning';
+    case 'ERROR': return 'badge-danger';
+    default: return 'badge-neutral';
+  }
+}
+
 export interface Module {
   moduleId: number;
   name: string;
