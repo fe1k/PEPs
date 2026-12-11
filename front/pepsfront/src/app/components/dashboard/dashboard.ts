@@ -18,10 +18,11 @@ import { FormsModule } from '@angular/forms';
 import { MatSelectModule } from '@angular/material/select';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatButtonModule } from '@angular/material/button';
+import { PageState } from '../shared/page-state/page-state';
 
 @Component({
   selector: 'app-dashboard',
-  imports: [CommonModule, MatCardModule, MatIconModule, MatTooltipModule, FormsModule, MatSelectModule, MatFormFieldModule, MatButtonModule],
+  imports: [CommonModule, MatCardModule, MatIconModule, MatTooltipModule, FormsModule, MatSelectModule, MatFormFieldModule, MatButtonModule, PageState],
   templateUrl: './dashboard.html',
   styleUrl: './dashboard.css',
 })
@@ -38,13 +39,25 @@ export class Dashboard implements OnInit {
   stats = signal<StatCard>({
     totalInteractions: 0,
     activeModules: 0,
-    lastInteraction: 'Chargement...'
+    lastInteraction: ''
   });
+  statsLoading = signal(true);
+  chartLoading = signal(true);
+  loadError = signal('');
 
   dailyChartData = signal<DailyData[]>([]);
 
   /** Highest count of the period: bars are scaled against it so they never overflow. */
   maxCount = computed(() => Math.max(0, ...this.dailyChartData().map(d => d.count)));
+
+  /** Y-axis labels, top to bottom: the maximum, its half and zero. */
+  yTicks = computed(() => {
+    const max = this.maxCount();
+    return max === 0 ? [] : [max, Math.round(max / 2), 0];
+  });
+
+  /** False when the period has no interaction at all: the chart shows an empty state instead. */
+  hasChartData = computed(() => this.maxCount() > 0);
 
   // Date Filter
   selectedPeriod = 'today';
@@ -130,15 +143,19 @@ export class Dashboard implements OnInit {
 
     this.updateLabels();
 
+    this.statsLoading.set(true);
+    this.chartLoading.set(true);
+    this.loadError.set('');
+
     this.api.getDashboardStats(speciesId, start, end).subscribe({
-      next: (data) => this.stats.set(data),
+      next: (data) => {
+        this.stats.set(data);
+        this.statsLoading.set(false);
+      },
       error: (err) => {
         console.error('Error loading dashboard:', err);
-        this.stats.update(current => ({
-          ...current,
-          totalInteractions: 0,
-          lastInteraction: 'Erreur de connexion'
-        }));
+        this.statsLoading.set(false);
+        this.loadError.set('Impossible de charger les statistiques.');
       }
     });
 
@@ -146,9 +163,19 @@ export class Dashboard implements OnInit {
       next: (data) => {
         this.dailyChartData.set(data);
         this.visibleWeekIndex = 0;
+        this.chartLoading.set(false);
       },
-      error: (err) => console.error('Error loading daily stats:', err)
+      error: (err) => {
+        console.error('Error loading daily stats:', err);
+        this.chartLoading.set(false);
+        this.loadError.set('Impossible de charger les statistiques.');
+      }
     });
+  }
+
+  onSpeciesChange(speciesId: number | null) {
+    this.selectedSpeciesId = speciesId;
+    this.loadData();
   }
 
   /** Bar height in % of the chart area; a non-zero count always stays visible. */
@@ -156,11 +183,6 @@ export class Dashboard implements OnInit {
     const max = this.maxCount();
     if (max === 0 || count <= 0) return 0;
     return Math.max(2, (count / max) * 100);
-  }
-
-  onSpeciesChange(speciesId: number | null) {
-    this.selectedSpeciesId = speciesId;
-    this.loadData();
   }
 
   formatLabel(time: string): string {
