@@ -64,7 +64,7 @@ function Build-Services {
     Write-Info "Building Docker images..."
     
     Write-Info "Building backend..."
-    docker-compose -f $ComposeFile -f $ComposeProdFile build backend
+    docker-compose -f $ComposeFile -f $ComposeProdFile build backend-web backend-audio
     
     Write-Info "Building frontend..."
     docker-compose -f $ComposeFile -f $ComposeProdFile build frontend
@@ -113,9 +113,16 @@ function Wait-ForHealth {
 function Test-HealthChecks {
     Write-Info "Running health checks..."
     
-    # Wait for backend
-    if (-not (Wait-ForHealth "Backend" "http://localhost:8080")) {
-        Write-Error-Custom "Backend health check failed"
+    # Wait for backend-web
+    if (-not (Wait-ForHealth "Backend Web" "http://localhost:8080/health")) {
+        Write-Error-Custom "Backend Web health check failed"
+        Invoke-Rollback
+        exit 1
+    }
+
+    # Wait for backend-audio
+    if (-not (Wait-ForHealth "Backend Audio" "http://localhost:8081/health")) {
+        Write-Error-Custom "Backend Audio health check failed"
         Invoke-Rollback
         exit 1
     }

@@ -90,7 +90,7 @@ wait_for_health() {
     log_info "Waiting for $service to be healthy..."
     
     while [ $retries -gt 0 ]; do
-        if curl -f -s -X OPTIONS $url > /dev/null 2>&1; then
+        if curl -f -s $url > /dev/null 2>&1; then
             log_info "$service is healthy"
             return 0
         fi
@@ -108,14 +108,14 @@ health_checks() {
     log_info "Running health checks..."
     
     # Wait for backend-web
-    if ! wait_for_health "Backend Web" "http://localhost:8080"; then
+    if ! wait_for_health "Backend Web" "http://localhost:8080/health"; then
         log_error "Backend Web health check failed"
         rollback
         exit 1
     fi
     
     # Wait for backend-audio
-    if ! wait_for_health "Backend Audio" "http://localhost:8081"; then
+    if ! wait_for_health "Backend Audio" "http://localhost:8081/health"; then
         log_error "Backend Audio health check failed"
         rollback
         exit 1
