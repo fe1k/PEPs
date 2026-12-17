@@ -22,6 +22,10 @@ import org.springframework.web.multipart.MultipartFile;
 import peps.peps_back.domain.Sound;
 import peps.peps_back.services.AudioJobPublisher;
 import peps.peps_back.services.SoundService;
+import javax.servlet.http.HttpServletRequest;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.InsufficientAuthenticationException;
+import peps.peps_back.services.UserService;
 
 /**
  * REST Controller for interacting with the asynchronous Redis/MinIO Audio Infrastructure.
@@ -71,7 +75,9 @@ public class RedisAudioController {
     @PostMapping("/upload")
     public ResponseEntity<Map<String, String>> triggerUploadJob(
             @RequestParam("soundId") Integer soundId,
-            @RequestParam("file") MultipartFile file) {
+            @RequestParam("file") MultipartFile file,
+            HttpServletRequest request) {
+        requireEditorRole(request);
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("Uploaded audio file must not be empty.");
         }
@@ -105,6 +111,19 @@ public class RedisAudioController {
         response.put("soundId", String.valueOf(soundId));
         response.put("message", "Upload job queued successfully.");
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(response);
+    }
+
+    private void requireEditorRole(HttpServletRequest request) {
+        Object userIdAttr = request.getAttribute("userId");
+        Object roleAttr = request.getAttribute("role");
+        if (!(userIdAttr instanceof Number) || roleAttr == null) {
+            throw new InsufficientAuthenticationException("Authentication required to upload audio.");
+        }
+        String role = roleAttr.toString();
+        if (!UserService.ROLE_ADMIN.equals(role) && !UserService.ROLE_SOIGNEUR.equals(role)) {
+            throw new AccessDeniedException(
+                    "Access denied: administrator or caretaker privileges required.");
+        }
     }
 
     /**

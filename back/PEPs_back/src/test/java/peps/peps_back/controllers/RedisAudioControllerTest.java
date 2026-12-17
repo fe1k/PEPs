@@ -2,7 +2,6 @@ package peps.peps_back.controllers;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
-import java.util.NoSuchElementException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -18,13 +17,14 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import peps.peps_back.domain.Sound;
 import peps.peps_back.services.AudioJobPublisher;
 import peps.peps_back.services.SoundService;
+import peps.peps_back.services.UserService;
 
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.never;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -81,7 +81,9 @@ class RedisAudioControllerTest {
 
         mockMvc.perform(multipart("/audio/upload")
                         .file(file)
-                        .param("soundId", "10"))
+                        .param("soundId", "10")
+                        .requestAttr("userId", 1)
+                        .requestAttr("role", UserService.ROLE_ADMIN))
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.jobId", is(notNullValue())))
                 .andExpect(jsonPath("$.soundId", is("10")));
@@ -93,6 +95,54 @@ class RedisAudioControllerTest {
                 eq(expectedBase64),
                 eq("audio/wav")
         );
+    }
+
+    @Test
+    @DisplayName("POST /audio/upload as ROLE_CHERCHEUR should return 403 Forbidden")
+    void triggerUploadJob_AsResearcher_ShouldReturn403Forbidden() throws Exception {
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "greeting.wav", "audio/wav", "RIFF-WAV".getBytes(StandardCharsets.UTF_8));
+
+        mockMvc.perform(multipart("/audio/upload")
+                        .file(file)
+                        .param("soundId", "10")
+                        .requestAttr("userId", 2)
+                        .requestAttr("role", UserService.ROLE_CHERCHEUR))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status", is(403)));
+
+        verify(soundService, never()).getSoundById(any());
+        verify(audioJobPublisher, never()).publishUploadJob(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("POST /audio/upload without authentication attributes should return 401 Unauthorized")
+    void triggerUploadJob_WhenUnauthenticated_ShouldReturn401Unauthorized() throws Exception {
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "greeting.wav", "audio/wav", "RIFF-WAV".getBytes(StandardCharsets.UTF_8));
+
+        mockMvc.perform(multipart("/audio/upload")
+                        .file(file)
+                        .param("soundId", "10"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status", is(401)));
+
+        verify(soundService, never()).getSoundById(any());
+        verify(audioJobPublisher, never()).publishUploadJob(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("POST /audio/upload without file part should return 400 Bad Request")
+    void triggerUploadJob_WhenFileMissing_ShouldReturn400BadRequest() throws Exception {
+        mockMvc.perform(multipart("/audio/upload")
+                        .param("soundId", "10")
+                        .requestAttr("userId", 1)
+                        .requestAttr("role", UserService.ROLE_ADMIN))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status", is(400)));
+
+        verify(soundService, never()).getSoundById(any());
+        verify(audioJobPublisher, never()).publishUploadJob(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -108,12 +158,13 @@ class RedisAudioControllerTest {
     }
 
     @Test
-    @DisplayName("POST /audio/download/{soundId} when sound is missing should return 404")
-    void triggerDownloadJob_WhenSoundMissing_ShouldReturn404() throws Exception {
-        when(soundService.getSoundById(999)).thenThrow(new NoSuchElementException("Sound not found"));
+    @DisplayName("POST /audio/download/{soundId} when sound is missing should return 400")
+    void triggerDownloadJob_WhenSoundMissing_ShouldReturn400() throws Exception {
+        when(soundService.getSoundById(999)).thenThrow(new IllegalArgumentException("Sound not found"));
 
         mockMvc.perform(post("/audio/download/999"))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status", is(400)));
     }
 
     @Test

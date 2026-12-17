@@ -22,7 +22,7 @@ public class UpdateModuleConfigRequest {
      * Parameterized constructor for module configuration requests.
      *
      * @param volume      desired audio output volume (0 to 100)
-     * @param currentMode desired module operation mode (e.g., {@code MANUAL}, {@code AUTOMATIC}, {@code SCHEDULED})
+     * @param currentMode desired module operation mode (e.g., {@code MANUAL}, {@code RANDOM}, {@code PROGRAMMED}, {@code SEQUENTIAL})
      */
     public UpdateModuleConfigRequest(Integer volume, String currentMode) {
         this.volume = volume;
