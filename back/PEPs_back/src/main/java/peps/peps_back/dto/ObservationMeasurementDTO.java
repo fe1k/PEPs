@@ -37,7 +37,7 @@ public class ObservationMeasurementDTO {
      *
      * @param observationId   unique observation identifier
      * @param recordedAt      timestamp when the measurement was recorded
-     * @param dataSource      origin of the measurement (e.g., {@code IOT_SENSOR}, {@code EXTERNAL_SYSTEM}, {@code MANUAL_ENTRY})
+     * @param dataSource      origin of the measurement ({@code MANUAL}, {@code EXTERNAL_API}, or {@code IOT_MODULE})
      * @param measurementType scientific metric category
      * @param numericValue    optional quantitative measurement value
      * @param textValue       optional qualitative behavioral note
@@ -209,7 +209,7 @@ public class ObservationMeasurementDTO {
         return userLogin;
     }
 
-    public void     setUserLogin(String userLogin) {
+    public void setUserLogin(String userLogin) {
         this.userLogin = userLogin;
     }
 }
