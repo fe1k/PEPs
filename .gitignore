@@ -1,5 +1,6 @@
 *.log
 .DS_Store
+.vscode/
 
 # Uploaded audio files (exclude from version control)
 back/PEPs_back/sons/**/*

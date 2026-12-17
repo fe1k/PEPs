@@ -1,28 +1,33 @@
 /**
- * @author BOUNOUA Ilyas, VAZEILLE Clément, Anas EL HOUDI
- * @description This file contains the logic for the interactions component, which displays and filters interactions, and allows exporting them as a CSV file.
- * 
- * Multi-profile system:
- * - Admin can filter by role using dropdown
- * - Regular users see only their own data
+ * @author BOUNOUA Ilyas, VAZEILLE Clément, Anas EL HOUDI, María Paz MUÑOZ ESPEJO
+ * @description Interactions component: lists, filters and exports (CSV) the interactions
+ * visible to the current user.
+ *
+ * Species scoping:
+ * - The backend only returns interactions of the user's supervised species (admins see all)
+ * - Users with several visible species can narrow the list to one species
  */
 import { Component, OnInit, signal, computed, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { MatCardModule } from '@angular/material/card';
-import { MatRadioModule } from '@angular/material/radio';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTableModule } from '@angular/material/table';
 import { ApiService } from '../../services/api';
 import { AuthService } from '../../services/auth';
-import { Interaction } from '../../models/interfaces';
+import { Interaction, formatDateTime, toDate } from '../../models/interfaces';
 import { MatSelectModule } from '@angular/material/select';
 import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatPaginatorIntl, MatPaginatorModule, PageEvent } from '@angular/material/paginator';
+import { FrenchPaginatorIntl } from '../../paginator-intl';
+import { PageState } from '../shared/page-state/page-state';
 
 @Component({
   selector: 'app-interactions',
-  imports: [CommonModule, FormsModule, MatCardModule, MatRadioModule, MatButtonModule, MatIconModule, MatTableModule, MatSelectModule, MatFormFieldModule],
+  imports: [CommonModule, FormsModule, MatCardModule, MatButtonModule, MatIconModule, MatTableModule, MatSelectModule, MatFormFieldModule, MatPaginatorModule, PageState],
+  // Provided here rather than in app.config so the paginator stays out of the initial bundle
+  providers: [{ provide: MatPaginatorIntl, useClass: FrenchPaginatorIntl }],
   templateUrl: './interactions.html',
   styleUrl: './interactions.css',
 })
@@ -30,19 +35,29 @@ export class Interactions implements OnInit {
   private api = inject(ApiService);
   private authService = inject(AuthService);
 
-  readonly isAdmin = this.authService.isAdmin;
+  readonly speciesOptions = this.authService.supervisedSpecies;
+  readonly formatDateTime = formatDateTime;
 
-  // Admin Filter: role name or empty for all (regular property for ngModel binding)
-  selectedRole = '';
-
-  // Profiles for dropdown - loaded from DB (regular array for template iteration)
-  profiles: { role: string; name: string }[] = [
-    { role: '', name: 'Tous les profils' }
-  ];
+  // Species filter: null = all visible species (regular property for ngModel binding)
+  selectedSpeciesId: number | null = null;
 
   filter = signal('all');
+  readonly periods = [
+    { value: 'all', label: 'Toutes' },
+    { value: 'today', label: "Aujourd'hui" },
+    { value: 'yesterday', label: 'Hier' },
+    { value: 'week', label: 'Semaine' },
+  ];
   interactions = signal<Interaction[]>([]);
-  displayedColumns: string[] = ['date', 'module', 'type'];
+  totalElements = signal(0);
+  isLoading = signal(true);
+  loadError = signal('');
+  displayedColumns: string[] = ['date', 'species', 'module', 'sound', 'type'];
+
+  // Table pagination (client side, over the filtered list)
+  readonly pageSizeOptions = [25, 50, 100];
+  pageIndex = signal(0);
+  pageSize = signal(25);
 
   filteredInteractions = computed(() => {
     const f = this.filter();
@@ -53,62 +68,86 @@ export class Interactions implements OnInit {
     const weekAgo = new Date(today);
     weekAgo.setDate(weekAgo.getDate() - 7);
 
-    const allInteractions = this.interactions();
+    const all = this.interactions();
+    const dateOf = (i: Interaction) => toDate(i.triggeredAt) ?? new Date(0);
 
     if (f === 'today') {
-      return allInteractions.filter(i => new Date(i.date) >= today);
+      return all.filter(i => dateOf(i) >= today);
     }
     if (f === 'yesterday') {
-      return allInteractions.filter(i => {
-        const date = new Date(i.date);
-        return date >= yesterday && date < today;
-      });
+      return all.filter(i => dateOf(i) >= yesterday && dateOf(i) < today);
     }
     if (f === 'week') {
-      return allInteractions.filter(i => new Date(i.date) >= weekAgo);
+      return all.filter(i => dateOf(i) >= weekAgo);
     }
-    return allInteractions;
+    return all;
+  });
+
+  /** Rows shown on the current table page. */
+  pagedInteractions = computed(() => {
+    const start = this.pageIndex() * this.pageSize();
+    return this.filteredInteractions().slice(start, start + this.pageSize());
   });
 
   ngOnInit() {
-    // Load available roles for admin filter
-    if (this.isAdmin()) {
-      this.api.getRoles().subscribe({
-        next: (roles) => {
-          this.profiles = [{ role: '', name: 'Tous les profils' }];
-          roles.forEach(r => this.profiles.push({ role: r, name: r.charAt(0).toUpperCase() + r.slice(1) }));
-        },
-        error: (err) => console.error('Error loading roles:', err)
-      });
-    }
     this.loadData();
   }
 
   loadData() {
-    // Admin uses selectedRole, regular users use their own role via api.ts
-    const filterRole = this.isAdmin() ? (this.selectedRole || undefined) : undefined;
+    const sortNewestFirst = (list: Interaction[]) =>
+      [...list].sort((a, b) =>
+        (toDate(b.triggeredAt)?.getTime() ?? 0) - (toDate(a.triggeredAt)?.getTime() ?? 0));
 
-    this.api.getInteractions(filterRole).subscribe({
-      next: (data) => this.interactions.set(data),
-      error: (err) => console.error('Error loading interactions:', err)
+    const source$ = this.selectedSpeciesId !== null
+      ? this.api.getInteractionsBySpecies(this.selectedSpeciesId)
+      : this.api.getAllInteractions();
+
+    this.isLoading.set(true);
+    this.loadError.set('');
+    source$.subscribe({
+      next: (data) => {
+        this.interactions.set(sortNewestFirst(data));
+        this.totalElements.set(data.length);
+        this.isLoading.set(false);
+      },
+      error: (err) => {
+        console.error('Error loading interactions:', err);
+        this.isLoading.set(false);
+        this.loadError.set('Impossible de charger les interactions.');
+      }
     });
   }
 
-  onProfileChange(role: string) {
-    this.selectedRole = role;
+  onSpeciesChange(speciesId: number | null) {
+    this.selectedSpeciesId = speciesId;
+    this.pageIndex.set(0);
     this.loadData();
   }
 
   setFilter(newFilter: string) {
     this.filter.set(newFilter);
+    this.pageIndex.set(0);
+  }
+
+  onPage(event: PageEvent) {
+    this.pageIndex.set(event.pageIndex);
+    this.pageSize.set(event.pageSize);
   }
 
   exportAsCsv() {
     const data = this.filteredInteractions();
     if (data.length === 0) return;
 
-    const headers = ['ID', 'Date', 'Module', 'Type'];
-    const rows = data.map(i => [i.id, `"${i.date}"`, i.module, i.type].join(','));
+    const escape = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+    const headers = ['ID', 'Date', 'Espèce', 'Module', 'Son', 'Type'];
+    const rows = data.map(i => [
+      i.interactionId,
+      escape(formatDateTime(i.triggeredAt)),
+      escape(i.speciesName),
+      escape(i.moduleName),
+      escape(i.soundName),
+      escape(i.interactionType),
+    ].join(','));
 
     const csvContent = [headers.join(','), ...rows].join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -120,5 +159,6 @@ export class Interactions implements OnInit {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   }
 }

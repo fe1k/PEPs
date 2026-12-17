@@ -1,0 +1,67 @@
+<div class="page-content home">
+  <header class="home-greeting">
+    <h2>Bonjour, {{ login() }}</h2>
+    <p class="home-date">{{ today }}</p>
+  </header>
+
+  @if (isLoading()) {
+    <app-page-state kind="loading" />
+  } @else if (loadError()) {
+    <app-page-state kind="error" [message]="loadError()" retryLabel="Réessayer" (retry)="loadData()" />
+  } @else {
+    @if (needsAttention()) {
+      <a class="home-alert" routerLink="/modules" matRipple>
+        <mat-icon aria-hidden="true">warning</mat-icon>
+        <span class="home-alert-text">
+          @if (offlineCount() > 0) {
+            <strong>{{ plural(offlineCount(), 'module') }} à vérifier</strong>
+          }
+          @if (offlineCount() > 0 && lowBatteryCount() > 0) { · }
+          @if (lowBatteryCount() > 0) {
+            <span>{{ plural(lowBatteryCount(), 'batterie') }} {{ lowBatteryCount() > 1 ? 'faibles' : 'faible' }}</span>
+          }
+        </span>
+        <span class="home-alert-link">Voir</span>
+      </a>
+    }
+
+    <section aria-labelledby="species-title">
+      <h3 id="species-title" class="home-section-title">Mes espèces</h3>
+      @if (species().length === 0) {
+        <app-page-state kind="empty" message="Aucune espèce ne vous est attribuée." />
+      } @else {
+        <ul class="species-list">
+          @for (s of species(); track s.speciesId; let i = $index) {
+            <li class="species-card">
+              <span class="species-icon" [class]="'species-icon species-icon-' + (i % 3)" aria-hidden="true">
+                <mat-icon>pets</mat-icon>
+              </span>
+              <span class="species-info">
+                <strong>{{ s.name }}</strong>
+                <span class="species-modules" [class.species-modules-warn]="s.modulesOnline < s.modulesTotal">
+                  {{ s.modulesOnline }}/{{ s.modulesTotal }} module{{ s.modulesTotal > 1 ? 's' : '' }} en ligne
+                </span>
+              </span>
+              <span class="species-count">
+                <strong>{{ s.interactionsToday ?? '—' }}</strong>
+                <span>interactions aujourd'hui</span>
+              </span>
+            </li>
+          }
+        </ul>
+      }
+    </section>
+  }
+
+  <nav aria-labelledby="quick-title">
+    <h3 id="quick-title" class="home-section-title">Accès rapides</h3>
+    <div class="quick-grid">
+      @for (link of quickLinks; track link.path) {
+        <a class="quick-tile" [routerLink]="link.path" matRipple>
+          <mat-icon aria-hidden="true">{{ link.icon }}</mat-icon>
+          <span>{{ link.label }}</span>
+        </a>
+      }
+    </div>
+  </nav>
+</div>

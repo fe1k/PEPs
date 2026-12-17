@@ -1,7 +1,7 @@
 /**
  * @author Santiago Alexander RODRIGUEZ TRIANA
  * @description Admin guard. Redirects non-admin users to /dashboard.
- * Applied to: /users, /audit-logs, /archive.
+ * Applied to: /users, /audit-logs.
  * Must be combined with authGuard (auth is checked first via route ordering).
  */
 import { inject } from '@angular/core';

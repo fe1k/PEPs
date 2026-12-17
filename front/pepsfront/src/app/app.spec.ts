@@ -9,6 +9,8 @@ import { ApiService } from './services/api';
 import { of } from 'rxjs';
 import { Router } from '@angular/router';
 import { RouterTestingModule } from '@angular/router/testing';
+import { BreakpointObserver, BreakpointState } from '@angular/cdk/layout';
+import { BehaviorSubject } from 'rxjs';
 
 class MockAuthService {
   private readonly _isLoggedIn = signal(false);
@@ -55,9 +57,13 @@ class MockApiService {
 
 describe('App', () => {
   let router: Router;
+  /** Screen-size stream returned by the mocked BreakpointObserver (desktop by default). */
+  let screen: BehaviorSubject<BreakpointState>;
+
   beforeEach(async () => {
     // Clear storage to prevent interference from other tests
     sessionStorage.clear();
+    screen = new BehaviorSubject<BreakpointState>({ matches: false, breakpoints: {} });
 
     await TestBed.configureTestingModule({
       imports: [App, RouterTestingModule],
@@ -66,7 +72,8 @@ describe('App', () => {
         { provide: ApiService, useClass: MockApiService },
         provideHttpClient(),
         provideHttpClientTesting(),
-        provideNoopAnimations()
+        provideNoopAnimations(),
+        { provide: BreakpointObserver, useValue: { observe: () => screen } },
       ]
     }).compileComponents();
     router = TestBed.inject(Router);
@@ -96,12 +103,28 @@ describe('App', () => {
   });
 
   describe('Sidenav', () => {
-    it('should toggle sidenav', () => {
-      const fixture = TestBed.createComponent(App);
-      const app = fixture.componentInstance;
+    it('should start open on desktop and toggle', () => {
+      const app = TestBed.createComponent(App).componentInstance;
       expect(app.isSidenavOpen()).toBe(true);
       app.toggleSidenav();
       expect(app.isSidenavOpen()).toBe(false);
+    });
+
+    it('should start closed on small screens and close after navigation', async () => {
+      screen.next({ matches: true, breakpoints: {} });
+      const app = TestBed.createComponent(App).componentInstance;
+      expect(app.isSidenavOpen()).toBe(false);
+      app.toggleSidenav();
+      expect(app.isSidenavOpen()).toBe(true);
+      await router.navigateByUrl('/');
+      expect(app.isSidenavOpen()).toBe(false);
+    });
+
+    it('should add the home page to the menu on small screens only', () => {
+      const app = TestBed.createComponent(App).componentInstance;
+      expect(app.mainItems().some(item => item.path === '/home')).toBe(false);
+      screen.next({ matches: true, breakpoints: {} });
+      expect(app.mainItems()[0].path).toBe('/home');
     });
   });
 

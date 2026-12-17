@@ -2,26 +2,27 @@
  * @author BOUNOUA Ilyas, VAZEILLE Clément, Anas EL HOUDI
  * @description This file contains the logic for the dashboard component, which displays statistics and daily data.
  * 
- * Multi-profile system:
- * - Admin can filter by role using dropdown
- * - Regular users see only their own data
+ * Species scoping:
+ * - Users supervising several species (and admins, who see all of them) can filter by species
+ * - The backend restricts results to the user's supervised species
  */
-import { Component, OnInit, signal, inject } from '@angular/core';
+import { Component, OnInit, computed, signal, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { ApiService } from '../../services/api';
 import { AuthService } from '../../services/auth';
-import { StatCard, DailyData } from '../../models/interfaces';
+import { StatCard, DailyData, toLocalIso } from '../../models/interfaces';
 import { FormsModule } from '@angular/forms';
 import { MatSelectModule } from '@angular/material/select';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatButtonModule } from '@angular/material/button';
+import { PageState } from '../shared/page-state/page-state';
 
 @Component({
   selector: 'app-dashboard',
-  imports: [CommonModule, MatCardModule, MatIconModule, MatTooltipModule, FormsModule, MatSelectModule, MatFormFieldModule, MatButtonModule],
+  imports: [CommonModule, MatCardModule, MatIconModule, MatTooltipModule, FormsModule, MatSelectModule, MatFormFieldModule, MatButtonModule, PageState],
   templateUrl: './dashboard.html',
   styleUrl: './dashboard.css',
 })
@@ -29,23 +30,34 @@ export class Dashboard implements OnInit {
   private readonly api = inject(ApiService);
   private readonly authService = inject(AuthService);
 
-  readonly isAdmin = this.authService.isAdmin;
+  /** Species the user can see (admins receive every species). */
+  readonly speciesOptions = this.authService.supervisedSpecies;
 
-  // Admin Filter: role name or empty for all (regular property for ngModel binding)
-  selectedRole = '';
-
-  // Profiles for dropdown - loaded from DB
-  profiles: { role: string; name: string }[] = [
-    { role: '', name: 'Tous les profils' }
-  ];
+  // Species filter: null = all visible species (regular property for ngModel binding)
+  selectedSpeciesId: number | null = null;
 
   stats = signal<StatCard>({
     totalInteractions: 0,
     activeModules: 0,
-    lastInteraction: 'Chargement...'
+    lastInteraction: ''
   });
+  statsLoading = signal(true);
+  chartLoading = signal(true);
+  loadError = signal('');
 
   dailyChartData = signal<DailyData[]>([]);
+
+  /** Highest count of the period: bars are scaled against it so they never overflow. */
+  maxCount = computed(() => Math.max(0, ...this.dailyChartData().map(d => d.count)));
+
+  /** Y-axis labels, top to bottom: the maximum, its half and zero. */
+  yTicks = computed(() => {
+    const max = this.maxCount();
+    return max === 0 ? [] : [max, Math.round(max / 2), 0];
+  });
+
+  /** False when the period has no interaction at all: the chart shows an empty state instead. */
+  hasChartData = computed(() => this.maxCount() > 0);
 
   // Date Filter
   selectedPeriod = 'today';
@@ -64,16 +76,6 @@ export class Dashboard implements OnInit {
   chartLabel = 'Utilisations du jour';
 
   ngOnInit() {
-    // Load available roles for admin filter
-    if (this.isAdmin()) {
-      this.api.getRoles().subscribe({
-        next: (roles) => {
-          this.profiles = [{ role: '', name: 'Tous les profils' }];
-          roles.forEach(r => this.profiles.push({ role: r, name: r.charAt(0).toUpperCase() + r.slice(1) }));
-        },
-        error: (err) => console.error('Error loading roles:', err)
-      });
-    }
     this.loadData();
   }
 
@@ -97,22 +99,16 @@ export class Dashboard implements OnInit {
         end.setHours(23, 59, 59, 999);
         break;
       case 'week':
-        start.setDate(start.getDate() - 7);
+        // 7 days including today
+        start.setDate(start.getDate() - 6);
         start.setHours(0, 0, 0, 0);
         break;
       case 'month':
-        start.setDate(start.getDate() - 30);
+        // 30 days including today
+        start.setDate(start.getDate() - 29);
         start.setHours(0, 0, 0, 0);
         break;
     }
-
-    // Format to ISO string (local time preserved if possible, but JS Date.toISOString() is UTC)
-    // To match backend SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss"), we often need local ISO or handle UTC carefully.
-    // Simplest way for local time ISO:
-    const toLocalIso = (date: Date) => {
-      const offset = date.getTimezoneOffset() * 60000; // offset in milliseconds
-      return new Date(date.getTime() - offset).toISOString().slice(0, 19);
-    };
 
     return {
       start: toLocalIso(start),
@@ -142,36 +138,51 @@ export class Dashboard implements OnInit {
   }
 
   loadData() {
-    // Admin uses selectedRole, regular users use their own role via api.ts
-    const filterRole = this.isAdmin() ? (this.selectedRole || undefined) : undefined;
+    const speciesId = this.selectedSpeciesId;
     const { start, end } = this.getPeriodDates();
 
     this.updateLabels();
 
-    this.api.getDashboardStats(filterRole, start, end).subscribe({
-      next: (data) => this.stats.set(data),
+    this.statsLoading.set(true);
+    this.chartLoading.set(true);
+    this.loadError.set('');
+
+    this.api.getDashboardStats(speciesId, start, end).subscribe({
+      next: (data) => {
+        this.stats.set(data);
+        this.statsLoading.set(false);
+      },
       error: (err) => {
         console.error('Error loading dashboard:', err);
-        this.stats.update(current => ({
-          ...current,
-          totalInteractions: 0,
-          lastInteraction: 'Erreur de connexion'
-        }));
+        this.statsLoading.set(false);
+        this.loadError.set('Impossible de charger les statistiques.');
       }
     });
 
-    this.api.getDailyStats(filterRole, start, end).subscribe({
+    this.api.getDailyStats(speciesId, start, end).subscribe({
       next: (data) => {
         this.dailyChartData.set(data);
         this.visibleWeekIndex = 0;
+        this.chartLoading.set(false);
       },
-      error: (err) => console.error('Error loading daily stats:', err)
+      error: (err) => {
+        console.error('Error loading daily stats:', err);
+        this.chartLoading.set(false);
+        this.loadError.set('Impossible de charger les statistiques.');
+      }
     });
   }
 
-  onProfileChange(role: string) {
-    this.selectedRole = role;
+  onSpeciesChange(speciesId: number | null) {
+    this.selectedSpeciesId = speciesId;
     this.loadData();
+  }
+
+  /** Bar height in % of the chart area; a non-zero count always stays visible. */
+  barHeight(count: number): number {
+    const max = this.maxCount();
+    if (max === 0 || count <= 0) return 0;
+    return Math.max(2, (count / max) * 100);
   }
 
   formatLabel(time: string): string {

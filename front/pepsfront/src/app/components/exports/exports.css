@@ -1,0 +1,10 @@
+.export-card {
+  max-width: 560px;
+}
+
+.export-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 16px;
+}

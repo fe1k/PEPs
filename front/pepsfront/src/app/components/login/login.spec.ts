@@ -4,7 +4,7 @@
  *
  * Migration notes:
  * - The `loginSuccess` @Output no longer exists — on success, the component
- *   calls `this.router.navigate(['/dashboard'])` instead.
+ *   calls `this.router.navigateByUrl('/')` instead.
  * - Tests now spy on Router.navigate to verify successful login navigation.
  */
 import { TestBed } from '@angular/core/testing';
@@ -64,7 +64,7 @@ describe('Login', () => {
     expect(component).toBeTruthy();
   });
 
-  it('should navigate to /dashboard on successful login', async () => {
+  it('should navigate to the start page on successful login', async () => {
     const navigateSpy = spyOn(router, 'navigateByUrl').and.returnValue(Promise.resolve(true));
     spyOn(authService, 'login').and.callThrough();
 
@@ -84,7 +84,7 @@ describe('Login', () => {
     await component.onSubmit(mockEvent);
 
     expect(authService.login).toHaveBeenCalledWith('admin', 'PEPS');
-    expect(navigateSpy).toHaveBeenCalledWith('/dashboard');
+    expect(navigateSpy).toHaveBeenCalledWith('/');
   });
 
   it('should set loginError on failed login', async () => {

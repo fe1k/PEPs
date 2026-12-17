@@ -1,107 +1,146 @@
-import { Component, OnInit, signal, computed, inject } from '@angular/core';
+/**
+ * @author BOUNOUA Ilyas, VAZEILLE Clément, Anas EL HOUDI, María Paz MUÑOZ ESPEJO
+ * @description Sound library: lists, plays, filters by type and deletes sounds.
+ * Sounds are shared by every species; admins and caretakers can add/delete them.
+ * A freshly uploaded sound has ready = false until the async storage worker finishes.
+ */
+import { Component, DestroyRef, OnInit, signal, computed, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-// PLUS BESOIN de RouterLink ici
 import { MatCardModule } from '@angular/material/card';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
-import { MatFormFieldModule } from '@angular/material/form-field';
-import { MatInputModule } from '@angular/material/input';
-import { MatSelectModule } from '@angular/material/select';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { ApiService } from '../../services/api';
 import { AuthService } from '../../services/auth';
 import { AudioService } from '../../services/audio';
-import { Sound, SoundFilter } from '../../models/interfaces';
-// IMPORT DU COMPOSANT ENFANT
+import { Sound } from '../../models/interfaces';
 import { SoundAddComponent } from './sound-add/sound-add';
+import { PageState } from '../shared/page-state/page-state';
+
+const ALL_TYPES = 'all';
+
+/** While a sound is still being processed, the list is refreshed at this interval. */
+export const PROCESSING_POLL_MS = 3000;
+/** Stop polling after this many refreshes (about 2 minutes) to avoid looping forever. */
+export const MAX_PROCESSING_POLLS = 40;
 
 @Component({
   selector: 'app-sounds',
   standalone: true,
   imports: [
-    CommonModule, FormsModule, MatCardModule, MatButtonModule, 
-    MatIconModule, MatFormFieldModule, MatInputModule, MatSelectModule, MatTooltipModule,
-    SoundAddComponent // Ajouté aux imports
+    CommonModule, FormsModule, MatCardModule, MatButtonModule,
+    MatIconModule, MatTooltipModule,
+    SoundAddComponent,
+    PageState,
   ],
-  templateUrl: './sounds.html', // On garde le même fichier HTML
+  templateUrl: './sounds.html',
   styleUrl: './sounds.css',
 })
 export class Sounds implements OnInit {
   private api = inject(ApiService);
   private authService = inject(AuthService);
   private audioService = inject(AudioService);
+  private destroyRef = inject(DestroyRef);
 
-  readonly isAdmin = this.authService.isAdmin;
+  private pollTimer: ReturnType<typeof setTimeout> | null = null;
+  private pollCount = 0;
+
   readonly canEdit = this.authService.canEdit;
+  readonly allTypes = ALL_TYPES;
 
-  // --- NOUVEAU : État de l'affichage ---
-  // 'list' = on voit les sons, 'add' = on voit le formulaire
+  /** 'list' shows the library, 'add' shows the upload form. */
   viewMode = signal<'list' | 'add'>('list');
 
-  selectedRole = '';
-  profiles: { role: string; name: string }[] = [{ role: '', name: 'Tous les profils' }];
-  
   sounds = signal<Sound[]>([]);
-  soundFilter = signal<SoundFilter>('all');
-  
-  // ... (Gardez editingSoundId, editSoundData, etc. comme avant) ...
-  editingSoundId = signal<number | null>(null);
-  editSoundData = signal<{ name: string, type: string }>({ name: '', type: '' });
-  editSoundError = signal('');
+  /** True only for the first load; background refreshes keep the list visible. */
+  isLoading = signal(true);
+  loadError = signal('');
+  soundTypeFilter = signal<string>(ALL_TYPES);
   currentlyPlayingId = this.audioService.currentlyPlayingId;
 
+  /** Distinct sound types present in the library (the backend stores free-text types). */
+  soundTypes = computed(() =>
+    [...new Set(this.sounds().map(s => s.soundType).filter(Boolean))].sort());
+
   filteredSounds = computed(() => {
-    const filter = this.soundFilter();
-    const allSounds = this.sounds();
-    if (filter === 'all') return allSounds;
-    return allSounds.filter(s => s.type === filter);
+    const filter = this.soundTypeFilter();
+    const all = this.sounds();
+    return filter === ALL_TYPES ? all : all.filter(s => s.soundType === filter);
   });
 
   ngOnInit() {
-    if (this.isAdmin()) {
-      this.api.getRoles().subscribe(roles => {
-        this.profiles = [{ role: '', name: 'Tous les profils' }, ...roles.map(r => ({ role: r, name: r.charAt(0).toUpperCase() + r.slice(1) }))];
-      });
-    }
+    this.destroyRef.onDestroy(() => this.stopPolling());
     this.loadData();
   }
 
   loadData() {
-    const filterRole = this.isAdmin() ? (this.selectedRole || undefined) : undefined;
-    this.api.getSounds(filterRole).subscribe(data => this.sounds.set(data));
+    this.pollCount = 0;
+    this.loadError.set('');
+    this.fetchSounds();
   }
 
-  // --- ACTIONS DE NAVIGATION ---
-  openAddPage() {
-    this.viewMode.set('add'); // Passe en mode ajout
+  private fetchSounds() {
+    this.stopPolling();
+    this.api.getSounds().subscribe({
+      next: (data) => {
+        this.sounds.set(data);
+        this.isLoading.set(false);
+        this.pollWhileProcessing();
+      },
+      error: (err) => {
+        console.error('Error loading sounds:', err);
+        this.isLoading.set(false);
+        this.loadError.set('Impossible de charger les sons.');
+      },
+    });
   }
 
-  closeAddPage(shouldReload: boolean) {
-    this.viewMode.set('list'); // Revient en mode liste
-    if (shouldReload) {
-      this.loadData(); // Recharge les données si un son a été ajouté
+  /** Refreshes the list until no sound is still being stored by the async worker. */
+  private pollWhileProcessing() {
+    const processing = this.sounds().some(s => s.ready === false);
+    if (!processing || this.pollCount >= MAX_PROCESSING_POLLS) return;
+    this.pollCount++;
+    this.pollTimer = setTimeout(() => this.fetchSounds(), PROCESSING_POLL_MS);
+  }
+
+  private stopPolling() {
+    if (this.pollTimer !== null) {
+      clearTimeout(this.pollTimer);
+      this.pollTimer = null;
     }
   }
 
-  // ... (Gardez onProfileChange, setSoundFilter, playSound, deleteSound, etc.) ...
-  onProfileChange(role: string) { this.selectedRole = role; this.loadData(); }
-  setSoundFilter(filter: SoundFilter) { this.soundFilter.set(filter); }
-  playSound(sound: Sound) { this.audioService.playSound(this.api.getSoundFileUrl(sound.id), sound.id); }
-  
-  // ... (Gardez tout le bloc Edit et Delete du code précédent) ...
-  startEditSound(sound: Sound) { this.editingSoundId.set(sound.id); this.editSoundData.set({ name: sound.name, type: sound.type }); }
-  cancelEditSound() { this.editingSoundId.set(null); }
-  updateEditSoundName(name: string) { this.editSoundData.update(d => ({...d, name})); }
-  updateEditSoundType(type: string) { this.editSoundData.update(d => ({...d, type})); }
-  saveEditSound(id: number) { /* Code update... */ 
-      const data = this.editSoundData();
-      this.api.updateSound(id, data).subscribe(updated => {
-          this.sounds.update(s => s.map(x => x.id === id ? updated : x));
-          this.cancelEditSound();
-      });
+  openAddPage() {
+    this.viewMode.set('add');
   }
-  deleteSound(sound: Sound) { /* Code delete... */ 
-      if(confirm('Supprimer ?')) this.api.deleteSound(sound.id).subscribe(() => this.sounds.update(s => s.filter(x => x.id !== sound.id)));
+
+  closeAddPage(shouldReload: boolean) {
+    this.viewMode.set('list');
+    if (shouldReload) {
+      this.loadData();
+    }
+  }
+
+  setSoundTypeFilter(filter: string) {
+    this.soundTypeFilter.set(filter);
+  }
+
+  playSound(sound: Sound) {
+    this.audioService.playSound(this.api.getSoundFileUrl(sound.soundId), sound.soundId);
+  }
+
+  formatDuration(seconds: number | null): string {
+    if (seconds == null) return '—';
+    const minutes = Math.floor(seconds / 60);
+    return `${minutes}:${String(seconds % 60).padStart(2, '0')}`;
+  }
+
+  deleteSound(sound: Sound) {
+    if (!confirm(`Supprimer le son "${sound.name}" ?`)) return;
+    this.api.deleteSound(sound.soundId).subscribe({
+      next: () => this.sounds.update(list => list.filter(s => s.soundId !== sound.soundId)),
+      error: (err) => alert(err.error?.message ?? 'Erreur lors de la suppression du son'),
+    });
   }
 }

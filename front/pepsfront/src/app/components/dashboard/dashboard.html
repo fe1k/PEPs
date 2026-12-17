@@ -1,108 +1,120 @@
 <div class="page-content dashboard-page">
 
-  <div class="dashboard-controls">
-    <!-- Admin Profile Filter -->
-    @if (isAdmin()) {
-    <div class="dashboard-filter">
-      <mat-form-field appearance="outline" class="profile-select">
-        <mat-label>Filtrer par profil</mat-label>
-        <mat-select [ngModel]="selectedRole" (ngModelChange)="onProfileChange($event)">
-          @for (profile of profiles; track $index) {
-          <mat-option [value]="profile.role">{{profile.name}}</mat-option>
-          }
-        </mat-select>
-      </mat-form-field>
-    </div>
+  <div class="page-toolbar">
+    <!-- Species filter (only useful when more than one species is visible) -->
+    @if (speciesOptions().length > 1) {
+    <mat-form-field appearance="outline" class="filter-field">
+      <mat-label>Filtrer par espèce</mat-label>
+      <mat-select [ngModel]="selectedSpeciesId" (ngModelChange)="onSpeciesChange($event)">
+        <mat-option [value]="null">Toutes les espèces</mat-option>
+        @for (species of speciesOptions(); track species.speciesId) {
+        <mat-option [value]="species.speciesId">{{ species.name }}</mat-option>
+        }
+      </mat-select>
+    </mat-form-field>
     }
 
-    <!-- Date Period Filter -->
-    <div class="dashboard-filter">
-      <mat-form-field appearance="outline" class="period-select">
-        <mat-label>Période</mat-label>
-        <mat-select [ngModel]="selectedPeriod" (ngModelChange)="onPeriodChange($event)">
-          @for (period of periods; track $index) {
-          <mat-option [value]="period.value">{{period.label}}</mat-option>
-          }
-        </mat-select>
-      </mat-form-field>
-    </div>
+    <mat-form-field appearance="outline" class="filter-field">
+      <mat-label>Période</mat-label>
+      <mat-select [ngModel]="selectedPeriod" (ngModelChange)="onPeriodChange($event)">
+        @for (period of periods; track period.value) {
+        <mat-option [value]="period.value">{{ period.label }}</mat-option>
+        }
+      </mat-select>
+    </mat-form-field>
   </div>
+
+  @if (loadError()) {
+  <app-page-state kind="error" [message]="loadError()" (retry)="loadData()" />
+  } @else {
 
   <div class="stats-grid">
-    <mat-card class="stat-card">
-      <mat-card-header>
-        <mat-icon mat-card-avatar>touch_app</mat-icon>
-        <mat-card-title>{{ stats().totalInteractions }}</mat-card-title>
-        <mat-card-subtitle>{{ interactionLabel }}</mat-card-subtitle>
-      </mat-card-header>
+    <mat-card class="stat-card" appearance="outlined">
+      <div class="stat-icon stat-icon-info"><mat-icon aria-hidden="true">touch_app</mat-icon></div>
+      <div class="stat-body">
+        <span class="stat-label">{{ interactionLabel }}</span>
+        <span class="stat-value">{{ statsLoading() ? '…' : stats().totalInteractions }}</span>
+      </div>
     </mat-card>
 
-    <mat-card class="stat-card">
-      <mat-card-header>
-        <mat-icon mat-card-avatar class="icon-active">sensors</mat-icon>
-        <mat-card-title>{{ stats().activeModules }}</mat-card-title>
-        <mat-card-subtitle>Modules actifs</mat-card-subtitle>
-      </mat-card-header>
+    <mat-card class="stat-card" appearance="outlined">
+      <div class="stat-icon stat-icon-success"><mat-icon aria-hidden="true">sensors</mat-icon></div>
+      <div class="stat-body">
+        <span class="stat-label">Modules actifs</span>
+        <span class="stat-value">{{ statsLoading() ? '…' : stats().activeModules }}</span>
+      </div>
     </mat-card>
 
-    <mat-card class="stat-card">
-      <mat-card-header>
-        <mat-icon mat-card-avatar>schedule</mat-icon>
-        <mat-card-title>{{ stats().lastInteraction }}</mat-card-title>
-        <mat-card-subtitle>Dernière interaction</mat-card-subtitle>
-      </mat-card-header>
+    <mat-card class="stat-card" appearance="outlined">
+      <div class="stat-icon stat-icon-neutral"><mat-icon aria-hidden="true">schedule</mat-icon></div>
+      <div class="stat-body">
+        <span class="stat-label">Dernière interaction</span>
+        <span class="stat-value stat-value-small">{{ statsLoading() ? '…' : (stats().lastInteraction || '—') }}</span>
+      </div>
     </mat-card>
   </div>
 
-  <mat-card class="chart-card">
-    <mat-card-header>
-      <mat-card-title>{{ chartLabel }}</mat-card-title>
-    </mat-card-header>
+  <mat-card class="chart-card" appearance="outlined">
+    <div class="card-title-row">
+      <h2>{{ chartLabel }}</h2>
+      <span class="spacer"></span>
+      @if (hasChartData()) {
+      <span class="range-label">{{ getRangeLabel() }}</span>
+      }
+    </div>
+
     <mat-card-content>
+      @if (chartLoading()) {
+      <app-page-state kind="loading" />
+      } @else if (!hasChartData()) {
+      <app-page-state kind="empty" message="Aucune interaction sur cette période." />
+      } @else {
       <div class="chart-navigation">
-        <!-- Prev Button: Only show if we can paginate back OR forward (meaning pagination is active) 
-             Actually user wants buttons only if > 8 items.
-             We can check if dailyChartData().length > pageSize.
-        -->
-        <button mat-icon-button (click)="previousPage()" [disabled]="!hasPreviousPage()"
-          [style.visibility]="(dailyChartData().length > pageSize && selectedPeriod !== 'week') ? 'visible' : 'hidden'">
+        <button mat-icon-button (click)="previousPage()" [disabled]="!hasPreviousPage()" aria-label="Période précédente"
+          [class.hidden]="!(dailyChartData().length > pageSize && selectedPeriod !== 'week')">
           <mat-icon>navigate_before</mat-icon>
         </button>
 
-        <div class="chart-container">
-          <!-- Bars area -->
-          <div class="chart-bars">
-            @for(item of paginatedChartData; track item.time) {
-            <div class="bar-wrapper">
-              <!-- Tooltip on the bar -->
-              <div class="bar" [style.height.%]="(item.count / 30) * 100"
-                [matTooltip]="item.time + ': ' + item.count + ' interactions'">
+        <div class="chart" role="img" [attr.aria-label]="chartLabel + ', ' + getRangeLabel()">
+          <div class="chart-y-axis" aria-hidden="true">
+            @for (tick of yTicks(); track $index) {
+            <span>{{ tick }}</span>
+            }
+          </div>
+
+          <div class="chart-plot">
+            <div class="chart-grid" aria-hidden="true">
+              <span></span><span></span><span></span>
+            </div>
+
+            <div class="chart-bars">
+              @for (item of paginatedChartData; track item.time) {
+              <div class="bar-column">
+                <div class="bar" [style.height.%]="barHeight(item.count)"
+                  [matTooltip]="formatLabel(item.time) + ' : ' + item.count + ' interaction(s)'">
+                  @if (item.count > 0) {
+                  <span class="bar-value">{{ item.count }}</span>
+                  }
+                </div>
               </div>
+              }
             </div>
-            }
-          </div>
 
-          <!-- X-Axis Labels -->
-          <div class="chart-labels">
-            @for(item of paginatedChartData; track item.time) {
-            <div class="label">
-              {{ formatLabel(item.time) }}
+            <div class="chart-labels" aria-hidden="true">
+              @for (item of paginatedChartData; track item.time) {
+              <span>{{ formatLabel(item.time) }}</span>
+              }
             </div>
-            }
-          </div>
-
-          <!-- Range Label -->
-          <div class="week-range-label">
-            {{ getRangeLabel() }}
           </div>
         </div>
 
-        <!-- Next Button -->
-        <button mat-icon-button (click)="nextPage()" [disabled]="!hasNextPage()"
-          [style.visibility]="(dailyChartData().length > pageSize && selectedPeriod !== 'week') ? 'visible' : 'hidden'">
+        <button mat-icon-button (click)="nextPage()" [disabled]="!hasNextPage()" aria-label="Période suivante"
+          [class.hidden]="!(dailyChartData().length > pageSize && selectedPeriod !== 'week')">
           <mat-icon>navigate_next</mat-icon>
         </button>
       </div>
+      }
     </mat-card-content>
   </mat-card>
+  }
 </div>

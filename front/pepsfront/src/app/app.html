@@ -1,71 +1,60 @@
 @if (!isInitialized()) {
-<!-- Prevent flash: show nothing until session check is complete (SSR hydration) -->
+<!-- Prevent flash: show nothing until the session check is complete -->
 } @else if (showShell()) {
 <mat-sidenav-container class="app-container">
-  <mat-sidenav [opened]="isSidenavOpen()" mode="side" class="sidenav">
+  <mat-sidenav class="sidenav" [mode]="isMobile() ? 'over' : 'side'" [opened]="isSidenavOpen()"
+    (closedStart)="onSidenavClosed()">
     <div class="sidenav-header">
-      <img src="favicon-96x96.png" alt="Logo PEP'S" class="logo" />
+      <img src="favicon-96x96.png" alt="" class="logo" />
       <span class="logo-title">PEP'S</span>
     </div>
 
-    <mat-nav-list>
-      <mat-list-item tabindex="0" routerLink="/dashboard" routerLinkActive="active" (keydown)="onMenuKeydown($event, '/dashboard')">
-        <mat-icon matListItemIcon>dashboard</mat-icon>
-        <span matListItemTitle>Tableau de Bord</span>
-      </mat-list-item>
+    <nav aria-label="Navigation principale">
+      <mat-nav-list class="nav-list">
+        @for (item of mainItems(); track item.path) {
+        <a mat-list-item [routerLink]="item.path" routerLinkActive #rla="routerLinkActive" [activated]="rla.isActive"
+          [attr.aria-current]="rla.isActive ? 'page' : null">
+          <mat-icon matListItemIcon>{{ item.icon }}</mat-icon>
+          <span matListItemTitle>{{ item.label }}</span>
+        </a>
+        }
 
-      <mat-list-item tabindex="0" routerLink="/interactions" routerLinkActive="active" (keydown)="onMenuKeydown($event, '/interactions')">
-        <mat-icon matListItemIcon>history</mat-icon>
-        <span matListItemTitle>Interactions</span>
-      </mat-list-item>
+        @if (isAdmin()) {
+        <div class="nav-section-label">Administration</div>
+        @for (item of adminItems; track item.path) {
+        <a mat-list-item [routerLink]="item.path" routerLinkActive #rla="routerLinkActive" [activated]="rla.isActive"
+          [attr.aria-current]="rla.isActive ? 'page' : null">
+          <mat-icon matListItemIcon>{{ item.icon }}</mat-icon>
+          <span matListItemTitle>{{ item.label }}</span>
+        </a>
+        }
+        }
+      </mat-nav-list>
+    </nav>
 
-      <mat-list-item tabindex="0" routerLink="/modules" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: false }" (keydown)="onMenuKeydown($event, '/modules')">
-        <mat-icon matListItemIcon>developer_board</mat-icon>
-        <span matListItemTitle>Modules</span>
-      </mat-list-item>
-
-      <mat-list-item tabindex="0" routerLink="/sounds" routerLinkActive="active" (keydown)="onMenuKeydown($event, '/sounds')">
-        <mat-icon matListItemIcon>music_note</mat-icon>
-        <span matListItemTitle>Sons</span>
-      </mat-list-item>
-
-      <!-- Admin-only items — guard also enforces this at URL level -->
-      @if (isAdmin()) {
-      <mat-list-item tabindex="0" routerLink="/users" routerLinkActive="active" (keydown)="onMenuKeydown($event, '/users')">
-        <mat-icon matListItemIcon>people</mat-icon>
-        <span matListItemTitle>Utilisateurs</span>
-      </mat-list-item>
-
-      <mat-list-item tabindex="0" routerLink="/audit-logs" routerLinkActive="active" (keydown)="onMenuKeydown($event, '/audit-logs')">
-        <mat-icon matListItemIcon>fact_check</mat-icon>
-        <span matListItemTitle>Journal d'Audit</span>
-      </mat-list-item>
-
-      <mat-list-item tabindex="0" routerLink="/archive" routerLinkActive="active" (keydown)="onMenuKeydown($event, '/archive')">
-        <mat-icon matListItemIcon>archive</mat-icon>
-        <span matListItemTitle>Archive</span>
-      </mat-list-item>
-      }
-
-      <!-- All authenticated users -->
-      <mat-list-item tabindex="0" routerLink="/account" routerLinkActive="active" (keydown)="onMenuKeydown($event, '/account')">
-        <mat-icon matListItemIcon>account_circle</mat-icon>
-        <span matListItemTitle>Mon Compte</span>
-      </mat-list-item>
+    <mat-nav-list class="nav-list nav-footer">
+      <a mat-list-item [routerLink]="accountItem.path" routerLinkActive #rla="routerLinkActive" [activated]="rla.isActive"
+        [attr.aria-current]="rla.isActive ? 'page' : null">
+        <mat-icon matListItemIcon>{{ accountItem.icon }}</mat-icon>
+        <span matListItemTitle>{{ accountItem.label }}</span>
+      </a>
     </mat-nav-list>
   </mat-sidenav>
 
   <mat-sidenav-content class="main-content">
     <mat-toolbar class="toolbar">
-      <button mat-icon-button (click)="toggleSidenav()" matTooltip="Menu" aria-label="Menu de navigation">
+      <button mat-icon-button (click)="toggleSidenav()" matTooltip="Menu" aria-label="Afficher ou masquer le menu">
         <mat-icon>menu</mat-icon>
       </button>
 
-      <!-- Spacer -->
+      <h1 class="page-title">{{ pageTitle() }}</h1>
+
       <span class="toolbar-spacer"></span>
 
-      <!-- User login + logout -->
-      <span class="user-info">{{ currentLogin() }}</span>
+      <span class="user-chip">
+        <mat-icon aria-hidden="true">person</mat-icon>
+        {{ currentLogin() }}
+      </span>
       <button mat-icon-button (click)="logout()" matTooltip="Déconnexion" aria-label="Déconnexion">
         <mat-icon>logout</mat-icon>
       </button>
