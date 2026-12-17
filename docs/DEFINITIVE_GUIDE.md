@@ -1,236 +1,231 @@
-# PEPs — Definitive Deployment Guide
+# PEPs - Definitive Deployment Guide
 
-**Version:** 2.0 (Mar 2026) | Java 17 · Spring MVC · Tomcat 9 · Angular 17 · PostgreSQL 15 · Redis 7 · MinIO · Nginx
+**Version:** 2.0 (Dec 2026) | Java 17 · Spring MVC · Tomcat 9 · Angular 17 · PostgreSQL 15 · Redis 7 · MinIO · Nginx
 
-> [!NOTE]
-> This guide replaces `QUICKSTART.md`, `DEPLOYMENT_GUIDE.md`, and `DOCKER_DEPLOYMENT.md`.
+> Replaces legacy deployment guides (`DEPLOYMENT_GUIDE.md`, `DOCKER_DEPLOYMENT.md`, `VPS_STABILIZATION_REPORT.md`, and the old v1.1 `CHANGELOG.md`). For a fast Docker start, see [`QUICKSTART.md`](./QUICKSTART.md).
 
 ---
 
 ## Environment Configuration (`.env`)
 
-Edit the `.env` file in the project root before any deployment. This is the single source of truth.
+Copy `.env.example` to `.env` in the repository root. Never commit `.env` (it is ignored by Git).
 
-```bash
+```ini
 # Proxy
 PROXY_PORT=80
 PROXY_SSL_PORT=443
 
-# Database — use 'database' in Docker, 'localhost' for native dev
+# PostgreSQL 15 ('database' in Docker, 'localhost' in native dev)
 DB_HOST=database
 DB_PORT=5432
 DB_NAME=peps_db
-DB_USER=peps_admin
-DB_PASSWORD=your_password
+DB_USER=<DB_USER>
+DB_PASSWORD=<DB_PASSWORD>
 
-# Auto-created admin user (via AdminInitializer on startup)
+# Bootstrap admin account (managed by AdminInitializer on startup)
 ADMIN_USERNAME=admin
-ADMIN_PASSWORD=your_admin_password
+ADMIN_PASSWORD=<ADMIN_PASSWORD>
 
-# Redis
+# Security secrets (generate with: openssl rand -hex 32)
+JWT_SECRET=<MIN_32_CHAR_SECRET>
+IOT_API_KEY=<STRONG_IOT_API_KEY>
+
+# Redis 7 ('peps-redis' in Docker, 'localhost' in native dev)
 REDIS_HOST=peps-redis
 REDIS_PORT=6379
-REDIS_PASSWORD=your_redis_password
+REDIS_PASSWORD=<REDIS_PASSWORD>
 
-# MinIO
+# MinIO ('http://minio:9000' in Docker, 'http://localhost:9000' in native dev)
 MINIO_ENDPOINT=http://minio:9000
-MINIO_ACCESS_KEY=minioadmin
-MINIO_SECRET_KEY=minioadmin123
+MINIO_ACCESS_KEY=<MINIO_ACCESS_KEY>
+MINIO_SECRET_KEY=<MINIO_SECRET_KEY>
 MINIO_BUCKET=peps-sounds
 
 # Frontend
 API_URL=http://localhost/api
 ```
 
-> [!CAUTION]
-> Never commit `.env` to version control. It is in `.gitignore`.
+For secret generation, rotation, and RBAC details, see [`SECURITY_ENV.md`](./SECURITY_ENV.md).
 
 ---
 
-## Scenario A — Native Local Development (Windows)
+## Architecture & Compose Files
 
-For fast backend debugging without building Docker images.
+The backend builds once into `peps-backend:latest` and runs as two replicas controlled by `JAVA_OPTS`:
+
+- `peps-backend-web` (`-Dspring.profiles.active=web`, host `:8080`): REST API and dashboard traffic. Stream listeners are disabled.
+- `peps-backend-audio` (`-Dspring.profiles.active=audio-worker`, host `:8081`): `RedisAudioController` and the 4 Redis Stream workers.
+
+| File | Purpose |
+| --- | --- |
+| `docker-compose.yml` | Base stack (`database`, `minio`, `redis`, `backend-web`, `backend-audio`, `frontend`, `proxy`) |
+| `docker-compose.dev.yml` | Windows override forcing `DB_HOST=database`, `REDIS_HOST=peps-redis`, and `MINIO_ENDPOINT=http://minio:9000` |
+| `docker-compose.prod.yml` | Production resource limits, `json-file` log rotation (`10m` x 3), `restart: always`, `nginx_cache` volume, and container hardening (`no-new-privileges`, `cap_drop: ALL` / `cap_add: NET_BIND_SERVICE` on `proxy`) |
+
+Nginx routes `/api/audio/download/status/` to `backend-audio` with `proxy_cache off` (prevents serving stale `200 READY` payloads after Redis's 60 s TTL expires), `/api/audio/*` to `backend-audio`, and `/api/*` to `backend-web`. See [`REDIS_PIPELINE_AND_PROFILES.md`](./REDIS_PIPELINE_AND_PROFILES.md) for the full stream topology.
+
+---
+
+## Scenario A: Native Local Development (Windows)
+
+Use this when debugging Java or Angular directly without rebuilding Docker images.
 
 ### Requirements
-- Java 17+ with `JAVA_HOME` set
-- Maven 3.8+
+
+- Java 17+ (`JAVA_HOME` configured) and Maven 3.8+
 - Node.js 18+ and npm
-- PostgreSQL 15 running locally
+- PostgreSQL 15 running locally (initialized using the scripts in `./sql`)
 
-### Step 1 — Set Windows environment variables (one-time setup)
+### 1. Set Windows user environment variables (one-time)
 
-The Spring backend reads credentials from Windows environment variables, **not** from `.env`. Run this once in PowerShell:
+Spring reads OS environment variables directly, not `.env`. Run in PowerShell and restart your terminal afterward:
 
 ```powershell
 [Environment]::SetEnvironmentVariable('DB_HOST', 'localhost', 'User')
 [Environment]::SetEnvironmentVariable('DB_PORT', '5432', 'User')
 [Environment]::SetEnvironmentVariable('DB_NAME', 'peps_db', 'User')
-[Environment]::SetEnvironmentVariable('DB_USER', 'peps_admin', 'User')
-[Environment]::SetEnvironmentVariable('DB_PASSWORD', 'your_password', 'User')
+[Environment]::SetEnvironmentVariable('DB_USER', '<DB_USER>', 'User')
+[Environment]::SetEnvironmentVariable('DB_PASSWORD', '<DB_PASSWORD>', 'User')
 [Environment]::SetEnvironmentVariable('REDIS_HOST', 'localhost', 'User')
 [Environment]::SetEnvironmentVariable('REDIS_PORT', '6379', 'User')
-[Environment]::SetEnvironmentVariable('REDIS_PASSWORD', 'your_redis_password', 'User')
+[Environment]::SetEnvironmentVariable('REDIS_PASSWORD', '<REDIS_PASSWORD>', 'User')
 [Environment]::SetEnvironmentVariable('MINIO_ENDPOINT', 'http://localhost:9000', 'User')
-[Environment]::SetEnvironmentVariable('MINIO_ACCESS_KEY', 'minioadmin', 'User')
-[Environment]::SetEnvironmentVariable('MINIO_SECRET_KEY', 'minioadmin123', 'User')
+[Environment]::SetEnvironmentVariable('MINIO_ACCESS_KEY', '<MINIO_ACCESS_KEY>', 'User')
+[Environment]::SetEnvironmentVariable('MINIO_SECRET_KEY', '<MINIO_SECRET_KEY>', 'User')
 [Environment]::SetEnvironmentVariable('MINIO_BUCKET', 'peps-sounds', 'User')
 [Environment]::SetEnvironmentVariable('ADMIN_USERNAME', 'admin', 'User')
-[Environment]::SetEnvironmentVariable('ADMIN_PASSWORD', 'admin', 'User')
+[Environment]::SetEnvironmentVariable('ADMIN_PASSWORD', '<ADMIN_PASSWORD>', 'User')
+[Environment]::SetEnvironmentVariable('JWT_SECRET', '<MIN_32_CHAR_SECRET>', 'User')
+[Environment]::SetEnvironmentVariable('IOT_API_KEY', '<STRONG_IOT_API_KEY>', 'User')
 ```
 
-> [!IMPORTANT]
-> Restart your terminal after setting these variables.
-
-### Step 2 — Start infrastructure (Redis + MinIO only)
+### 2. Start Redis and MinIO
 
 ```powershell
 docker compose up -d redis minio
 ```
 
-### Step 3 — Run the backend
+### 3. Run the backend
 
 ```powershell
 cd back/PEPs_back
 mvn tomcat7:run-war -DskipTests
 ```
 
-### Step 4 — Run the frontend
+Note: Redis Stream workers only register when `-Dspring.profiles.active=audio-worker` is active. Without it, `/audio/*` worker endpoints will not consume queued jobs.
+
+### 4. Run the frontend
 
 ```powershell
 cd front/pepsfront
 npm install && npm start
 ```
 
-Access the app at `http://localhost:4200`.
+Open `http://localhost:4200`.
 
 ---
 
-## Scenario B — Docker on Windows
+## Scenario B: Docker Compose on Windows
 
-> [!WARNING]
-> **Known Windows issue:** Docker Compose gives priority to Windows system-level environment variables over `.env`. If you have `DB_HOST=localhost` set system-wide (needed for native dev), it gets passed to the container instead of `database`.
->
-> **Fix:** use `docker-compose.dev.yml` as an override. It explicitly sets the correct Docker container names.
-
-### Compose files
-
-| File | Purpose |
-|---|---|
-| `docker-compose.yml` | Base config — used by VPS and CI/CD as-is |
-| `docker-compose.dev.yml` | Windows override — fixes `DB_HOST` and `REDIS_HOST` |
-| `docker-compose.prod.yml` | Production resource limits |
-
-### Commands
+Docker Compose gives priority to Windows system/user environment variables over `.env`. If `DB_HOST=localhost` is set for native dev, it overrides `.env` inside containers. Always pass `docker-compose.dev.yml` on Windows:
 
 ```powershell
-# Start (always use both files on Windows)
-docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build -d
+# Start / rebuild
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 
-# Stop (keep data)
+# Stop (keeps volumes)
 docker compose -f docker-compose.yml -f docker-compose.dev.yml stop
 
 # Stop and remove containers
 docker compose -f docker-compose.yml -f docker-compose.dev.yml down
 
-# Full reset — WARNING: deletes the database
+# Full reset (WARNING: destroys postgres_data, redis_data, minio_data)
 docker compose -f docker-compose.yml -f docker-compose.dev.yml down -v
 ```
 
-### Access
-
 | Service | URL |
-|---|---|
-| Application | `http://localhost` |
-| Backend API | `http://localhost:8080` |
+| --- | --- |
+| Application (Nginx proxy) | `http://localhost` |
+| Backend Web (`web`, direct) | `http://localhost:8080` |
+| Backend Audio (`audio-worker`, direct) | `http://localhost:8081` |
 | MinIO Console | `http://localhost:9001` |
 
 ---
 
-## Scenario C — VPS / Production
+## Scenario C: VPS / Production
 
 ### Requirements
-- Docker Engine 20.10+
-- Docker Compose 2.0+
-- Ports 80 and 443 open in the firewall
 
-### Deployment
+- Docker Engine 20.10+ and Docker Compose v2
+- Public firewall open on ports `80` and `443` only (keep `5432`, `6379`, `8080`, `8081`, `9000`, and `9001` closed to the public internet)
+- TLS terminated at Nginx so `HttpOnly`, `SameSite=Strict` JWT cookies and `X-API-KEY` headers travel over HTTPS
+
+### Initial deployment
 
 ```bash
-# 1. Clone the repository
 git clone <repo-url> && cd PEPs
+cp .env.example .env
+nano .env   # Set strong unique secrets; keep DB_HOST=database, REDIS_HOST=peps-redis, MINIO_ENDPOINT=http://minio:9000
 
-# 2. Configure environment with strong passwords
-nano .env
-# Ensure DB_HOST=database and REDIS_HOST=peps-redis
-
-# 3. Deploy with production resource limits
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
-
-# 4. Verify all containers are healthy
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 docker ps --format "table {{.Names}}\t{{.Status}}"
 ```
 
-### Update in production
+### Updates
 
 ```bash
 git pull
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 ```
+
+### Runtime & Stabilization Notes (VPS)
+
+- **JDK base image:** Backend uses **Eclipse Temurin (OpenJDK 17)** to avoid a `NullPointerException` in `CgroupSubsystemFactory` observed on some VPS kernels.
+- **Tomcat startup:** `-Dorg.apache.catalina.startup.TldConfig.jarsToSkip=*.jar` disables unnecessary TLD scanning for faster boot.
+- **Redis serialization:** `RedisConfig` and `RedisWorkerConfig` enforce `StringRedisSerializer` (with the generic type erasure fix required by Spring Data Redis) so stream payloads stay plain text and avoid binary decoding/timeout errors.
+- **Logging:** Standardized on SLF4J/Logback (replaced `System.out.println` and `printStackTrace`), rotated by Docker's `json-file` driver (`10m` max, 3 files).
 
 ---
 
 ## Admin Initialization
 
-The admin user is **not seeded in SQL**. It is created automatically on startup by `AdminInitializer`:
+The admin account is **not** seeded in SQL. `AdminInitializer` runs on startup:
 
-- If `ADMIN_USERNAME` does **not** exist → user is created with `ADMIN_PASSWORD`
-- If it exists but the password changed in `.env` → hash is updated automatically
-- If it exists and matches → no action (logged as info)
+- If `ADMIN_USERNAME` does not exist -> creates it with `ADMIN_PASSWORD` (BCrypt-hashed).
+- If it exists and `ADMIN_PASSWORD` changed in `.env` -> updates the hash automatically.
+- If it exists and matches -> no change.
 
-To change the admin password: update `ADMIN_PASSWORD` in `.env` and restart the backend.
+To rotate the admin password, update `ADMIN_PASSWORD` in `.env` and restart `backend-web` / `backend-audio`.
 
 ---
 
 ## Troubleshooting
 
 | Symptom | Likely Cause | Fix |
-|---|---|---|
-| Backend `unhealthy` | DB not ready when backend started | `down && up -d` again; the `pg_isready` healthcheck ensures ordering |
-| `DB_HOST=localhost` in container | Windows system env overrides `.env` | Use `-f docker-compose.dev.yml` |
-| 404 on `/api/...` | Spring context failed to initialize | Check `docker logs peps-backend-web` for the exact JPA error |
-| Login "incorrect" | Admin user was not created | Spring context must load without errors first |
-| Port 8080 in use | Maven local server is running | Stop `mvn tomcat7:run-war` before starting Docker |
+| --- | --- | --- |
+| Backend container `unhealthy` | DB or Redis not ready during startup | Check `docker logs peps-backend-web --tail 100`; restart once dependencies report `healthy` |
+| `DB_HOST=localhost` inside container | Windows env var shadowing `.env` | Run with `-f docker-compose.dev.yml` |
+| `404` on `/api/...` | Spring context failed to load, or missing `/api` prefix | Inspect `docker logs peps-backend-web` for JPA/startup errors; direct Tomcat `:8080`/`:8081` uses no `/api` prefix |
+| `401 Unauthorized` | Expired JWT (30 min TTL), missing `withCredentials: true`, or invalid/missing `X-API-KEY` | Re-authenticate on web; verify `IOT_API_KEY` is passed into backend containers and matches `X-API-KEY` header |
+| `403 Forbidden` | Role restriction or cross-species access | Check user role (`ROLE_ADMIN` / `ROLE_SOIGNEUR` / `ROLE_CHERCHEUR`) and assigned species |
+| `Login incorrect` on fresh DB | `AdminInitializer` did not run because startup failed | Fix startup error in `peps-backend-web` logs first |
+| Audio polling stuck at `202 PROCESSING` | Expired 60 s Redis TTL, worker stopped, or cached response | Check `peps-backend-audio` logs, confirm `JAVA_OPTS` includes `audio-worker`, and verify `proxy_cache off` on `/api/audio/download/status/` |
+| Port `8080` already in use | Native `mvn tomcat7:run-war` still running | Stop the local Maven process before starting Docker |
 
-### Useful commands
+Useful inspection commands:
 
 ```bash
-# Inspect logs
 docker logs peps-backend-web --tail 100
-
-# Verify env vars inside container
-docker exec peps-backend-web env | grep DB_HOST
-# Must show: DB_HOST=database
-
-# Clean everything and rebuild from scratch
-docker compose down -v && docker compose ... up --build -d
+docker logs peps-backend-audio --tail 100
+docker exec peps-backend-web env | grep -E "DB_HOST|JAVA_OPTS|JWT_SECRET|IOT_API_KEY"
+docker exec peps-backend-audio env | grep -E "DB_HOST|JAVA_OPTS|JWT_SECRET|IOT_API_KEY"
 ```
 
 ---
 
-## API Reference
+## API & Integration Docs
 
-| Method | Endpoint | Description |
-|---|---|---|
-| `POST` | `/auth/login` | Authenticate (returns HttpOnly JWT cookie) |
-| `GET` | `/auth/me` | Verify active session |
-| `GET` | `/dashboard` | Global statistics |
-| `GET` | `/interactions` | Full interaction history |
-| `GET` | `/modules` | List all modules |
-| `PUT` | `/modules/{id}` | Update module config |
-| `GET` | `/sounds` | List audio files |
-| `POST` | `/sounds` | Upload audio (mp3, wav, ogg) |
-| `DELETE` | `/sounds/{id}` | Delete audio file |
-
----
-
-*Last updated: March 2026 · Version 2.0*
+- [`API_REFERENCE.md`](./API_REFERENCE.md) & [`openapi.yaml`](./openapi.yaml): Endpoint reference, payloads, and schemas
+- [`IoT.md`](./IoT.md): ESP32 integration (`X-API-KEY` routes and examples)
+- [`REDIS_PIPELINE_AND_PROFILES.md`](./REDIS_PIPELINE_AND_PROFILES.md): Async audio upload/download streams
+- [`SECURITY_ENV.md`](./SECURITY_ENV.md): Security requirements and secret hygiene
