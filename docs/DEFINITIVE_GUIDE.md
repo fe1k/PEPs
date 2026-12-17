@@ -1,6 +1,6 @@
 # PEPs - Definitive Deployment Guide
 
-**Version:** 2.0 (Dec 2026) | Java 17 · Spring MVC · Tomcat 9 · Angular 17 · PostgreSQL 15 · Redis 7 · MinIO · Nginx
+**Version:** 2.0 (Dec 2026) | Java 17 · Spring MVC · Tomcat 9 · Angular 20.3 · PostgreSQL 15 · Redis 7 · MinIO · Nginx
 
 > Replaces legacy deployment guides (`DEPLOYMENT_GUIDE.md`, `DOCKER_DEPLOYMENT.md`, `VPS_STABILIZATION_REPORT.md`, and the old v1.1 `CHANGELOG.md`). For a fast Docker start, see [`QUICKSTART.md`](./QUICKSTART.md).
 

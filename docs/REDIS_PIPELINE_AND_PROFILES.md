@@ -97,7 +97,7 @@ curl -b cookies.txt -X POST "http://localhost/api/audio/upload?soundId=1" \
 
 # 4. Check DB row (and inspect bucket in http://localhost:9001)
 docker exec peps-database psql -U <DB_USER> -d <DB_NAME> \
-  -c "SELECT * FROM peps.sound WHERE sound_id = 1;"
+  -c "SELECT * FROM peps.sound WHERE id_sound = 1;"
 
 # 5. Queue and poll ESP32 download (X-API-KEY or cookieAuth)
 curl -X POST http://localhost/api/audio/download/1 \

@@ -2,7 +2,7 @@
 
 Monitoring and enrichment management system for animal enclosures (Macaws, Saimiris, Dolphins), featuring role-based access, real-time stats, sensor ingestion, and asynchronous audio delivery for ESP32 modules.
 
-**Stack:** Java 17 · Spring MVC · Tomcat 9 · Angular 17 · PostgreSQL 15 · Redis 7 · MinIO · Nginx
+**Stack:** Java 17 · Spring MVC · Tomcat 9 · Angular 20.3 · PostgreSQL 15 · Redis 7 · MinIO · Nginx
 
 > For native Windows debugging, VPS deployment, production hardening, and troubleshooting, see [`DEFINITIVE_GUIDE.md`](./DEFINITIVE_GUIDE.md).
 
