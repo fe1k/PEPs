@@ -1,0 +1,1150 @@
+openapi: 3.0.3
+info:
+  title: PEPs REST API
+  version: 2.0.0
+  description: Backend REST API for Planète Sauvage environmental enrichment modules.
+
+servers:
+  - url: http://localhost/api
+    description: Docker Compose (Nginx reverse proxy)
+  - url: http://localhost:8080
+    description: Local Tomcat (direct)
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: jwt
+    apiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-KEY
+
+  schemas:
+    ErrorDTO:
+      type: object
+      properties:
+        timestamp: { type: string, format: date-time }
+        status: { type: integer }
+        error: { type: string }
+        message: { type: string }
+        path: { type: string }
+
+    AuthResponseDTO:
+      type: object
+      properties:
+        authenticated: { type: boolean }
+        userId: { type: integer }
+        login: { type: string }
+        role:
+          { type: string, enum: [ROLE_ADMIN, ROLE_SOIGNEUR, ROLE_CHERCHEUR] }
+        supervisedSpecies: { type: array, items: { type: integer } }
+        message: { type: string, nullable: true }
+
+    AuthRequest:
+      type: object
+      required: [login, password]
+      properties:
+        login: { type: string, example: admin }
+        password: { type: string, format: password, example: admin }
+
+    UserDTO:
+      type: object
+      properties:
+        userId: { type: integer }
+        login: { type: string }
+        role:
+          { type: string, enum: [ROLE_ADMIN, ROLE_SOIGNEUR, ROLE_CHERCHEUR] }
+        isActive: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        supervisedSpecies: { type: array, items: { type: integer } }
+
+    CreateUserRequest:
+      type: object
+      required: [login, password, role]
+      properties:
+        login: { type: string }
+        password: { type: string, format: password }
+        role:
+          { type: string, enum: [ROLE_ADMIN, ROLE_SOIGNEUR, ROLE_CHERCHEUR] }
+        isActive: { type: boolean, default: true }
+        speciesIds: { type: array, items: { type: integer } }
+
+    UpdateUserRequest:
+      type: object
+      properties:
+        login: { type: string }
+        role:
+          { type: string, enum: [ROLE_ADMIN, ROLE_SOIGNEUR, ROLE_CHERCHEUR] }
+        isActive: { type: boolean }
+        speciesIds: { type: array, items: { type: integer } }
+
+    ChangePasswordRequest:
+      type: object
+      required: [newPassword]
+      properties:
+        newPassword: { type: string, format: password, minLength: 6 }
+
+    SpeciesDTO:
+      type: object
+      properties:
+        speciesId: { type: integer }
+        name: { type: string }
+        description: { type: string }
+
+    IoTModuleDTO:
+      type: object
+      properties:
+        moduleId: { type: integer }
+        name: { type: string }
+        ipAddress: { type: string }
+        status: { type: string, enum: [ONLINE, OFFLINE, ERROR] }
+        batteryLevel: { type: integer, nullable: true }
+        volume: { type: integer, minimum: 0, maximum: 100 }
+        currentMode:
+          { type: string, enum: [MANUAL, RANDOM, PROGRAMMED, SEQUENTIAL] }
+        isActive: { type: boolean }
+        lastSeenAt: { type: string, format: date-time }
+        speciesId: { type: integer }
+        speciesName: { type: string }
+        playlistId: { type: integer, nullable: true }
+        playlistName: { type: string, nullable: true }
+
+    UpdateModuleConfigRequest:
+      type: object
+      required: [volume, currentMode]
+      properties:
+        volume: { type: integer, minimum: 0, maximum: 100 }
+        currentMode:
+          { type: string, enum: [MANUAL, RANDOM, PROGRAMMED, SEQUENTIAL] }
+
+    SoundDTO:
+      type: object
+      properties:
+        soundId: { type: integer }
+        name: { type: string }
+        soundType: { type: string }
+        extension: { type: string }
+        durationSeconds: { type: integer, nullable: true }
+        ready: { type: boolean }
+        createdAt: { type: string, format: date-time }
+
+    PlaylistDTO:
+      type: object
+      properties:
+        playlistId: { type: integer }
+        name: { type: string }
+        playbackMode: { type: string, enum: [SEQUENTIAL, RANDOM] }
+        sounds:
+          type: array
+          nullable: true
+          items: { $ref: "#/components/schemas/PlaylistSoundDTO" }
+
+    PlaylistSoundDTO:
+      type: object
+      properties:
+        playlistSoundId: { type: integer }
+        soundId: { type: integer }
+        soundName: { type: string }
+        playOrder: { type: integer }
+
+    CreatePlaylistRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        playbackMode:
+          { type: string, enum: [SEQUENTIAL, RANDOM], default: SEQUENTIAL }
+
+    AddSoundToPlaylistRequest:
+      type: object
+      required: [soundId]
+      properties:
+        soundId: { type: integer }
+
+    InteractionDTO:
+      type: object
+      properties:
+        interactionId: { type: integer }
+        interactionType: { type: string }
+        triggeredAt: { type: string, format: date-time }
+        moduleId: { type: integer }
+        moduleName: { type: string }
+        speciesId: { type: integer }
+        speciesName: { type: string }
+        soundId: { type: integer, nullable: true }
+        soundName: { type: string, nullable: true }
+
+    RecordInteractionRequest:
+      type: object
+      required: [moduleId, interactionType]
+      properties:
+        moduleId: { type: integer }
+        soundId: { type: integer, nullable: true }
+        interactionType: { type: string, minLength: 1, maxLength: 50 }
+
+    ObservationMeasurementDTO:
+      type: object
+      properties:
+        observationId: { type: integer }
+        recordedAt: { type: string, format: date-time }
+        dataSource:
+          {
+            type: string,
+            maxLength: 50,
+            enum: [MANUAL, EXTERNAL_API, IOT_MODULE],
+          }
+        measurementType: { type: string, maxLength: 50 }
+        numericValue: { type: number, format: double, nullable: true }
+        textValue: { type: string, nullable: true }
+        jsonData: { type: string, nullable: true }
+        speciesId: { type: integer }
+        speciesName: { type: string }
+        moduleId: { type: integer, nullable: true }
+        moduleName: { type: string, nullable: true }
+        userId: { type: integer, nullable: true }
+        userLogin: { type: string, nullable: true }
+
+    IngestMeasurementRequest:
+      type: object
+      required: [measurementType]
+      properties:
+        speciesId: { type: integer, nullable: true }
+        moduleId: { type: integer, nullable: true }
+        dataSource:
+          {
+            type: string,
+            nullable: true,
+            maxLength: 50,
+            enum: [MANUAL, EXTERNAL_API, IOT_MODULE],
+          }
+        measurementType: { type: string, maxLength: 50, example: WATER_TEMP }
+        numericValue: { type: number, format: double, nullable: true }
+        textValue: { type: string, nullable: true }
+        jsonData: { type: string, nullable: true }
+        recordedAt: { type: string, format: date-time, nullable: true }
+
+    DashboardStatsDTO:
+      type: object
+      properties:
+        totalInteractions: { type: integer }
+        activeModules: { type: integer }
+        lastInteraction: { type: string, example: "2026-11-30 14:22:05" }
+
+    DailyDataDTO:
+      type: object
+      properties:
+        time: { type: string, example: "8h" }
+        count: { type: integer, example: 5 }
+
+    AuditLogDTO:
+      type: object
+      properties:
+        logId: { type: integer }
+        action: { type: string }
+        entityType: { type: string, nullable: true }
+        entityId: { type: integer, nullable: true }
+        details: { type: string, nullable: true }
+        loggedAt: { type: string, format: date-time }
+        userId: { type: integer, nullable: true }
+        userLogin: { type: string, nullable: true }
+
+paths:
+  /health:
+    get:
+      tags: [System]
+      summary: Health check
+      responses:
+        "200": { description: Service UP }
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Login and set HttpOnly JWT cookie (30 min)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AuthRequest" }
+      responses:
+        "200":
+          description: Authenticated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserDTO" }
+        "401": { description: Invalid credentials }
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Logout and expire JWT cookie
+      security: [{ cookieAuth: [] }]
+      responses:
+        "200": { description: Logged out }
+
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Current authenticated user
+      security: [{ cookieAuth: [] }]
+      responses:
+        "200":
+          description: Active user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserDTO" }
+
+  /users:
+    get:
+      tags: [Users]
+      summary: List all users (ROLE_ADMIN)
+      security: [{ cookieAuth: [] }]
+      responses:
+        "200":
+          description: Users list
+          content:
+            application/json:
+              schema:
+                { type: array, items: { $ref: "#/components/schemas/UserDTO" } }
+        "401": { description: Authentication required }
+        "403": { description: Admin privileges required }
+    post:
+      tags: [Users]
+      summary: Create user (ROLE_ADMIN)
+      security: [{ cookieAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateUserRequest" }
+      responses:
+        "201":
+          description: User created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserDTO" }
+        "400": { description: Invalid payload or duplicate login }
+        "401": { description: Authentication required }
+        "403": { description: Admin privileges required }
+
+  /users/{id}:
+    get:
+      tags: [Users]
+      summary: Get user by ID (ROLE_ADMIN)
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: User found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserDTO" }
+        "400": { description: Invalid or unknown user ID }
+        "401": { description: Authentication required }
+        "403": { description: Admin privileges required }
+    put:
+      tags: [Users]
+      summary: Update user profile, role, active flag, or species (ROLE_ADMIN)
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateUserRequest" }
+      responses:
+        "200":
+          description: User updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserDTO" }
+        "400": { description: Invalid payload, role, or user/species ID }
+        "401": { description: Authentication required }
+        "403": { description: Admin privileges required }
+
+  /users/{id}/password:
+    put:
+      tags: [Users]
+      summary: Reset or update user password (ROLE_ADMIN)
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChangePasswordRequest" }
+      responses:
+        "200":
+          description: Password updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    { type: string, example: "Password updated successfully." }
+        "400": { description: Invalid password or unknown user ID }
+        "401": { description: Authentication required }
+        "403": { description: Admin privileges required }
+
+  /users/{id}/species:
+    put:
+      tags: [Users]
+      summary: Replace supervised species list for a user (ROLE_ADMIN)
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items: { type: integer }
+              example: [1, 3]
+      responses:
+        "200":
+          description: Supervised species updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserDTO" }
+        "400": { description: Invalid or unknown user/species ID }
+        "401": { description: Authentication required }
+        "403": { description: Admin privileges required }
+
+  /modules:
+    get:
+      tags: [Modules]
+      summary: List IoT modules scoped by supervised species
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - {
+            name: speciesId,
+            in: query,
+            required: false,
+            schema: { type: integer },
+          }
+      responses:
+        "200":
+          description: Modules list
+          content:
+            application/json:
+              schema:
+                {
+                  type: array,
+                  items: { $ref: "#/components/schemas/IoTModuleDTO" },
+                }
+        "401": { description: Authentication required }
+        "403": { description: Unauthorized species }
+
+  /modules/{id}:
+    get:
+      tags: [Modules]
+      summary: Get IoT module by ID
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: Module details
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IoTModuleDTO" }
+        "400": { description: Invalid or unknown module ID }
+        "401": { description: Authentication required }
+        "403": { description: Unauthorized species }
+
+  /modules/{id}/config:
+    put:
+      tags: [Modules]
+      summary: Update module volume and mode (ROLE_ADMIN, ROLE_SOIGNEUR)
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateModuleConfigRequest" }
+      responses:
+        "200":
+          description: Configuration updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IoTModuleDTO" }
+        "400": { description: Invalid payload, volume, mode, or module ID }
+        "401": { description: Authentication required }
+        "403": { description: Insufficient role or unauthorized species }
+
+  /modules/{id}/heartbeat:
+    post:
+      tags: [Modules]
+      summary: Record ESP32 heartbeat and return synced config
+      security: [{ apiKeyAuth: [] }, { cookieAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: Heartbeat recorded; returns current module configuration
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IoTModuleDTO" }
+        "400": { description: Invalid or unknown module ID }
+        "401": { description: Missing or invalid credentials }
+
+  /sounds:
+    get:
+      tags: [Sounds]
+      summary: List audio catalog
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { name: type, in: query, required: false, schema: { type: string } }
+      responses:
+        "200":
+          description: Sounds list
+          content:
+            application/json:
+              schema:
+                {
+                  type: array,
+                  items: { $ref: "#/components/schemas/SoundDTO" },
+                }
+        "401": { description: Authentication required }
+    post:
+      tags: [Sounds]
+      summary: Upload audio file (max 50 MB, async MinIO via Redis) (ROLE_ADMIN, ROLE_SOIGNEUR)
+      security: [{ cookieAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+                name: { type: string }
+                soundType: { type: string, default: AMBIENT }
+                durationSeconds: { type: integer }
+      responses:
+        "202":
+          description: Upload job queued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SoundDTO" }
+        "400":
+          { description: Empty file, invalid extension, or unreadable bytes }
+        "401": { description: Authentication required }
+        "403": { description: Admin or caretaker privileges required }
+
+  /sounds/{id}:
+    get:
+      tags: [Sounds]
+      summary: Get sound metadata by ID
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: Sound metadata
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SoundDTO" }
+        "400": { description: Invalid or unknown sound ID }
+        "401": { description: Authentication required }
+    delete:
+      tags: [Sounds]
+      summary: Delete sound from MinIO and PostgreSQL (ROLE_ADMIN, ROLE_SOIGNEUR)
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "204": { description: Sound deleted }
+        "400": { description: Invalid or unknown sound ID }
+        "401": { description: Authentication required }
+        "403": { description: Admin or caretaker privileges required }
+
+  /sounds/{id}/file:
+    get:
+      tags: [Sounds]
+      summary: Stream raw audio file from MinIO
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: Binary audio stream
+          content:
+            audio/wav: { schema: { type: string, format: binary } }
+            audio/mpeg: { schema: { type: string, format: binary } }
+            audio/ogg: { schema: { type: string, format: binary } }
+            audio/mp4: { schema: { type: string, format: binary } }
+            application/octet-stream:
+              { schema: { type: string, format: binary } }
+        "400": { description: Invalid or unknown sound ID }
+        "401": { description: Authentication required }
+        "500": { description: MinIO storage read error }
+
+  /sounds/{id}/prepare:
+    post:
+      tags: [Sounds]
+      summary: Queue ESP32 audio transcoding (16 kHz Mono WAV) (ROLE_ADMIN, ROLE_SOIGNEUR)
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "202":
+          description: Preparation job queued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  jobId: { type: string }
+                  soundId: { type: integer }
+        "400": { description: Invalid or unknown sound ID }
+        "401": { description: Authentication required }
+        "403": { description: Admin or caretaker privileges required }
+
+  /playlists:
+    get:
+      tags: [Playlists]
+      summary: List all playlists
+      security: [{ cookieAuth: [] }]
+      responses:
+        "200":
+          description: Playlists list
+          content:
+            application/json:
+              schema:
+                {
+                  type: array,
+                  items: { $ref: "#/components/schemas/PlaylistDTO" },
+                }
+        "401": { description: Authentication required }
+    post:
+      tags: [Playlists]
+      summary: Create playlist (ROLE_ADMIN, ROLE_SOIGNEUR)
+      security: [{ cookieAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreatePlaylistRequest" }
+      responses:
+        "201":
+          description: Playlist created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlaylistDTO" }
+        "400":
+          { description: Invalid payload, duplicate name, or unsupported mode }
+        "401": { description: Authentication required }
+        "403": { description: Admin or caretaker privileges required }
+
+  /playlists/{id}:
+    get:
+      tags: [Playlists]
+      summary: Get playlist by ID with ordered tracks
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: Playlist details
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlaylistDTO" }
+        "400": { description: Invalid or unknown playlist ID }
+        "401": { description: Authentication required }
+
+  /playlists/{id}/sounds:
+    post:
+      tags: [Playlists]
+      summary: Append a sound to a playlist (ROLE_ADMIN, ROLE_SOIGNEUR)
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AddSoundToPlaylistRequest" }
+      responses:
+        "200":
+          description: Updated playlist
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlaylistDTO" }
+        "400": { description: Invalid ID or unknown playlist/sound }
+        "401": { description: Authentication required }
+        "403": { description: Admin or caretaker privileges required }
+
+  /playlists/{playlistId}/modules/{moduleId}:
+    put:
+      tags: [Playlists]
+      summary: Assign playlist to an IoT module (ROLE_ADMIN, ROLE_SOIGNEUR)
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - {
+            name: playlistId,
+            in: path,
+            required: true,
+            schema: { type: integer },
+          }
+        - {
+            name: moduleId,
+            in: path,
+            required: true,
+            schema: { type: integer },
+          }
+      responses:
+        "200":
+          description: Module updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IoTModuleDTO" }
+        "400": { description: Invalid or unknown playlist/module ID }
+        "401": { description: Authentication required }
+        "403": { description: Insufficient role or unauthorized species }
+
+  /interactions:
+    get:
+      tags: [Interactions]
+      summary: List paginated interactions scoped by supervised species
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - {
+            name: page,
+            in: query,
+            required: false,
+            schema: { type: integer, default: 0, minimum: 0 },
+          }
+        - {
+            name: size,
+            in: query,
+            required: false,
+            schema: { type: integer, default: 20, minimum: 1 },
+          }
+      responses:
+        "200":
+          description: Paginated interactions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  content:
+                    {
+                      type: array,
+                      items: { $ref: "#/components/schemas/InteractionDTO" },
+                    }
+                  totalElements: { type: integer }
+                  totalPages: { type: integer }
+                  size: { type: integer }
+                  number: { type: integer }
+        "400": { description: Invalid page index or size }
+        "401": { description: Authentication required }
+    post:
+      tags: [Interactions]
+      summary: Record interaction event (X-API-KEY, ROLE_ADMIN, ROLE_SOIGNEUR)
+      security: [{ apiKeyAuth: [] }, { cookieAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RecordInteractionRequest" }
+      responses:
+        "201":
+          description: Interaction recorded
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InteractionDTO" }
+        "400": { description: Invalid payload or unknown module/sound ID }
+        "401": { description: Missing or invalid credentials }
+        "403": { description: Insufficient role or unauthorized species }
+
+  /interactions/species/{speciesId}:
+    get:
+      tags: [Interactions]
+      summary: List interactions for a species
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - {
+            name: speciesId,
+            in: path,
+            required: true,
+            schema: { type: integer },
+          }
+      responses:
+        "200":
+          description: Interactions list
+          content:
+            application/json:
+              schema:
+                {
+                  type: array,
+                  items: { $ref: "#/components/schemas/InteractionDTO" },
+                }
+        "400": { description: Invalid species ID }
+        "401": { description: Authentication required }
+        "403": { description: Unauthorized species }
+
+  /interactions/module/{moduleId}:
+    get:
+      tags: [Interactions]
+      summary: List interactions for a module in a date range
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - {
+            name: moduleId,
+            in: path,
+            required: true,
+            schema: { type: integer },
+          }
+        - {
+            name: start,
+            in: query,
+            required: true,
+            schema: { type: string, format: date-time },
+          }
+        - {
+            name: end,
+            in: query,
+            required: true,
+            schema: { type: string, format: date-time },
+          }
+      responses:
+        "200":
+          description: Filtered interactions
+          content:
+            application/json:
+              schema:
+                {
+                  type: array,
+                  items: { $ref: "#/components/schemas/InteractionDTO" },
+                }
+        "400": { description: Invalid ID or timestamps }
+        "401": { description: Authentication required }
+        "403": { description: Unauthorized species }
+
+  /measurements:
+    get:
+      tags: [Measurements]
+      summary: List observation measurements for a species
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - {
+            name: speciesId,
+            in: query,
+            required: true,
+            schema: { type: integer },
+          }
+      responses:
+        "200":
+          description: Measurements list
+          content:
+            application/json:
+              schema:
+                {
+                  type: array,
+                  items:
+                    { $ref: "#/components/schemas/ObservationMeasurementDTO" },
+                }
+        "400": { description: Missing or invalid speciesId }
+        "401": { description: Authentication required }
+        "403": { description: Unauthorized species }
+    post:
+      tags: [Measurements]
+      summary: Ingest observation or external/IoT measurement (X-API-KEY, ROLE_ADMIN, ROLE_SOIGNEUR)
+      security: [{ apiKeyAuth: [] }, { cookieAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/IngestMeasurementRequest" }
+      responses:
+        "201":
+          description: Measurement recorded
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ObservationMeasurementDTO" }
+        "400": { description: Invalid payload or unknown species }
+        "401": { description: Missing or invalid credentials }
+        "403": { description: Insufficient role or unauthorized species }
+
+  /measurements/species/{speciesId}:
+    get:
+      tags: [Measurements]
+      summary: List observation measurements for a species (path alias)
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - {
+            name: speciesId,
+            in: path,
+            required: true,
+            schema: { type: integer },
+          }
+      responses:
+        "200":
+          description: Measurements list
+          content:
+            application/json:
+              schema:
+                {
+                  type: array,
+                  items:
+                    { $ref: "#/components/schemas/ObservationMeasurementDTO" },
+                }
+        "400": { description: Invalid speciesId }
+        "401": { description: Authentication required }
+        "403": { description: Unauthorized species }
+
+  /exports/csv:
+    get:
+      tags: [Exports]
+      summary: Export UTF-8 CSV report for a species
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - {
+            name: speciesId,
+            in: query,
+            required: true,
+            schema: { type: integer, minimum: 1 },
+          }
+        - {
+            name: start,
+            in: query,
+            required: true,
+            schema: { type: string, format: date-time },
+          }
+        - {
+            name: end,
+            in: query,
+            required: true,
+            schema: { type: string, format: date-time },
+          }
+      responses:
+        "200":
+          description: UTF-8 CSV file attachment
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+              example: 'attachment; filename="peps_report_species_1_20261101_0000_to_20261130_2359.csv"'
+          content:
+            text/csv:
+              schema: { type: string, format: binary }
+        "400":
+          {
+            description: Missing parameter,
+            invalid dates,
+            or invalid speciesId,
+          }
+        "401": { description: Authentication required }
+        "403": { description: Unauthorized species }
+
+  /dashboard:
+    get:
+      tags: [Analytics]
+      summary: Get dashboard KPIs
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - {
+            name: speciesId,
+            in: query,
+            required: false,
+            schema: { type: integer, minimum: 1 },
+          }
+        - {
+            name: startDate,
+            in: query,
+            required: false,
+            schema: { type: string, format: date-time },
+          }
+        - {
+            name: endDate,
+            in: query,
+            required: false,
+            schema: { type: string, format: date-time },
+          }
+      responses:
+        "200":
+          description: Dashboard stats
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DashboardStatsDTO" }
+        "400": { description: Invalid parameters or date range }
+        "401": { description: Authentication required }
+        "403": { description: Unauthorized species }
+
+  /daily-stats:
+    get:
+      tags: [Analytics]
+      summary: Get hourly (8h-20h) or daily interaction buckets
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - {
+            name: speciesId,
+            in: query,
+            required: false,
+            schema: { type: integer, minimum: 1 },
+          }
+        - {
+            name: startDate,
+            in: query,
+            required: false,
+            schema: { type: string, format: date-time },
+          }
+        - {
+            name: endDate,
+            in: query,
+            required: false,
+            schema: { type: string, format: date-time },
+          }
+      responses:
+        "200":
+          description: Daily chart buckets
+          content:
+            application/json:
+              schema:
+                {
+                  type: array,
+                  items: { $ref: "#/components/schemas/DailyDataDTO" },
+                }
+        "400": { description: Invalid parameters or date range }
+        "401": { description: Authentication required }
+        "403": { description: Unauthorized species }
+
+  /audit-logs:
+    get:
+      tags: [Audit]
+      summary: List audit logs (ROLE_ADMIN)
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - {
+            name: userId,
+            in: query,
+            required: false,
+            schema: { type: integer, minimum: 1 },
+          }
+      responses:
+        "200":
+          description: Audit logs
+          content:
+            application/json:
+              schema:
+                {
+                  type: array,
+                  items: { $ref: "#/components/schemas/AuditLogDTO" },
+                }
+        "400": { description: Invalid userId }
+        "401": { description: Authentication required }
+        "403": { description: Admin privileges required }
+
+  /audio/upload:
+    post:
+      tags: [Audio Worker]
+      summary: Queue multipart audio upload (profile audio-worker)
+      security: [{ cookieAuth: [] }]
+      parameters:
+        - {
+            name: soundId,
+            in: query,
+            required: true,
+            schema: { type: integer, minimum: 1 },
+          }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "202":
+          description: Upload job queued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  jobId: { type: string }
+                  soundId: { type: string }
+                  message: { type: string }
+        "400": { description: Empty file or invalid/unknown soundId }
+        "401": { description: Authentication required }
+        "409": { description: Redis publish error }
+        "413": { description: File exceeds 50 MB }
+
+  /audio/download/{soundId}:
+    post:
+      tags: [Audio Worker]
+      summary: Queue ESP32 audio preparation (profile audio-worker)
+      security: [{ apiKeyAuth: [] }, { cookieAuth: [] }]
+      parameters:
+        - {
+            name: soundId,
+            in: path,
+            required: true,
+            schema: { type: integer, minimum: 1 },
+          }
+      responses:
+        "202":
+          description: Download job queued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  jobId: { type: string }
+                  message: { type: string }
+        "400": { description: Invalid or unknown soundId }
+        "401": { description: Missing or invalid credentials }
+        "409": { description: Redis publish error }
+
+  /audio/download/status/{jobId}:
+    get:
+      tags: [Audio Worker]
+      summary: Poll ESP32 audio preparation status (profile audio-worker)
+      security: [{ apiKeyAuth: [] }, { cookieAuth: [] }]
+      parameters:
+        - { name: jobId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Audio ready (Base64)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: READY }
+                  jobId: { type: string }
+                  audioBase64: { type: string }
+        "202":
+          description: Processing in worker
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: PROCESSING }
+                  jobId: { type: string }
+        "401": { description: Missing or invalid credentials }
+        "500":
+          description: Worker or Redis error
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    properties:
+                      status: { type: string, example: ERROR }
+                      detail: { type: string }
+                  - $ref: "#/components/schemas/ErrorDTO"
