@@ -1,166 +1,77 @@
-# Security Configuration - Environment Variables
+# Security & Environment Configuration
 
-## ⚠️ IMPORTANT - CRITICAL SECURITY
+Never commit `.env` files with real credentials. Copy `.env.example` to `.env`, populate local or production values, and verify with `git status` before committing.
 
-This project uses environment variables to manage sensitive configurations. **NEVER** commit `.env` files with real credentials to the repository.
+## Application Security Model
 
-## Configuration Files
+### Session Authentication
 
-### 📁 Files in Repository
+- `POST /api/auth/login` verifies BCrypt credentials and issues an HS256-signed JWT stored in an `HttpOnly`, `SameSite=Strict` cookie named `jwt` (`Path=/`, `Max-Age=1800` - **30 minutes**).
+- `POST /api/auth/logout` overwrites the cookie with `Max-Age=0`. It is public so expired sessions can still clear it.
+- Signing secret is read from `JWT_SECRET` (minimum 32 characters / 256 bits for HS256).
+- Angular requests must send `withCredentials: true`. In production, terminate TLS at Nginx so cookies only travel over HTTPS.
 
-1. **`.env.example`** - Empty template 
-   - Variable names and default values to change
-   - Use as reference to create `.env`
+### Role-Based Access Control & Species Isolation
 
-### 🚫 Files BLOCKED by .gitignore
+Roles enforced by `SecurityContextHelper` and controllers:
 
-The following files should **NEVER** be committed:
+- `ROLE_ADMIN`: full access across all users, species, audit logs, and endpoints.
+- `ROLE_SOIGNEUR`: read/write operations (modules config, playlists, sounds, audio uploads, interactions, measurements) scoped strictly to assigned species (`user_species`).
+- `ROLE_CHERCHEUR`: read-only access scoped strictly to assigned species (no writes, no `POST /api/audio/upload`).
+- `ROLE_SYSTEM`: machine-to-machine identity assigned by `JwtFilter` for valid `X-API-KEY` calls (global access on allowed IoT routes only).
 
-- `.env` - Real configuration file
+Cross-species requests return `403 Forbidden` to prevent IDOR.
 
-## How to Configure
+### IoT API Key Authentication
 
-### For Local Development
+- `JwtFilter` reads `X-API-KEY` and compares it to `IOT_API_KEY` in constant time (`MessageDigest.isEqual`).
+- Only `POST /api/modules/{id}/heartbeat`, `POST /api/interactions`, `POST /api/measurements`, `POST /api/audio/download/{soundId}`, and `GET /api/audio/download/status/{jobId}` accept `X-API-KEY`.
+- All other routes require a valid JWT cookie. Public routes are limited to `GET /api/health`, `POST /api/auth/login`, `POST /api/auth/logout`, and `OPTIONS` preflight.
 
-**Option 1: Use safe development values (Recommended)**
+> **Dev-only fallbacks:** If `JWT_SECRET` or `IOT_API_KEY` are unset, `JwtUtil` and `JwtFilter` fall back to placeholder strings (`PEPs_DEV_SECRET_CHANGE_ME_IN_PROD_32chars!!` and `PEPs_DEV_IOT_API_KEY_CHANGE_ME`). **Always override both in production `.env`.**
+
+## Environment Variables
+
+Refer to `.env.example` for the exact template. Core groups used by Docker Compose and Spring:
+
+| Group | Variables |
+| --- | --- |
+| Proxy & Frontend | `PROXY_PORT`, `PROXY_SSL_PORT`, `API_URL` |
+| Database (PostgreSQL 15) | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` |
+| Bootstrap Admin | `ADMIN_USERNAME`, `ADMIN_PASSWORD` |
+| Security Secrets | `JWT_SECRET`, `IOT_API_KEY` |
+| Redis Streams | `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD` |
+| MinIO Storage | `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`, `MINIO_BUCKET` |
+
+*(Docker network hostnames inside Compose are `database`, `peps-redis`, and `http://minio:9000` — not `localhost`.)*
+
+## Secret Generation & Rotation (VPS)
+
+Generate strong independent secrets for production:
+
 ```bash
-# Copy development file
-cp .env.dev .env
-
-# Project will start with safe development values
+openssl rand -hex 32
 ```
 
-**Option 2: Configure manually**
+Use distinct values for `JWT_SECRET`, `IOT_API_KEY`, `DB_PASSWORD`, `REDIS_PASSWORD`, `MINIO_SECRET_KEY` and `ADMIN_PASSWORD`. Never reuse development credentials on the VPS.
+
+## Git Hygiene
 ```bash
-# Copy empty template
 cp .env.example .env
-
-# Edit .env with your values
-nano .env
+# Edit .env with local or production values
+git status                      # Confirm .env does not appear
+git ls-files | grep '\.env'     # Should only list committed *.example templates
+git diff --cached | grep -iE 'password|secret|api_key'
 ```
 
-### For Production
+If a `.env` file is accidentally committed:
 
-```bash
-# Copy production template
-cp .env.example .env
-
-# Edit with REAL production credentials
-nano .env
-
-# VERIFY that .env is NOT in git
-git status
-# .env should NOT appear in the list
-```
-
-## Required Values
-
-### Mandatory Variables
-
-```bash
-# Proxy Configuration
-PROXY_PORT=
-PROXY_SSL_PORT=
-
-# Backend Configuration
-SPRING_PROFILE=
-DB_HOST=
-DB_PORT=
-DB_NAME=
-DB_USER=
-DB_PASSWORD=
-
-# Frontend Configuration
-API_URL=
-
-# Resources Information
-BACKEND_MEMORY_LIMIT=
-BACKEND_CPU_LIMIT=
-FRONTEND_MEMORY_LIMIT=
-FRONTEND_CPU_LIMIT=
-PROXY_MEMORY_LIMIT=
-PROXY_CPU_LIMIT=
-```
-
-## Security Verification
-
-### ✅ Checklist Before Commit
-
-1. **Verify .env is not staged**
-   ```bash
-   git status
-   # .env should NOT appear
-   ```
-
-2. **Verify .gitignore**
-   ```bash
-   cat .gitignore | grep .env
-   # Should show exclusions
-   ```
-
-3. **Search for credentials in committed files**
-   ```bash
-   # Search for passwords in staged files
-   git diff --cached | grep -i password
-   # Should NOT show real passwords
-   ```
-
-## File Structure
-
-```
-PEPs/
-├── .env.example          # ✅ Empty template (committed)
-├── .env.prod.example     # ✅ Empty production template (committed)
-├── .env.dev              # 🚫 Now IGNORED (template for local dev)
-├── .env                  # 🚫 YOUR real configuration (DO NOT commit)
-├── .gitignore            # ✅ Blocks .env and .env.dev (committed)
-└── docker-compose.yml    # ✅ No credentials (committed)
-```
-
-## Frequently Asked Questions
-
-### Why is .env.dev ignored?
-
-Although it contains safe development values, it is now ignored to prevent local configuration changes from being accidentally committed, keeping the repository clean. Use it as a template to create your own `.env`.
-
-### What if I accidentally commit .env?
-
-1. **IMMEDIATELY** change all credentials in production
-2. Remove file from Git history:
+1. Immediately rotate **all** exposed credentials in production.
+2. Untrack the file:
    ```bash
    git rm --cached .env
-   git commit -m "Remove .env from repository"
-   git push
+   git commit -m "chore: stop tracking .env"
    ```
-3. Rotate all exposed credentials
+3. Rewrite history if needed (git filter-repo) and force-push only after coordinating with the team.
 
-### How do I know if my credentials are secure?
-
-```bash
-# Verify .env is not in repository
-git ls-files | grep .env
-# Should only show: .env.dev, .env.example, .env.prod.example
-
-# Verify no credentials in docker-compose
-grep -i password docker-compose*.yml
-# Should NOT show real passwords, only ${DB_PASSWORD}
-```
-
-## Best Practices
-
-1. ✅ **Use environment variables** - Never hardcode credentials
-2. ✅ **Rotate credentials** - Change passwords regularly
-3. ✅ **Different credentials** - Dev vs Prod must be different
-4. ✅ **Verify before commit** - Always check `git status`
-5. ✅ **Use .env.dev for development** - Don't create .env manually if not necessary
-
-## Support
-
-If you have questions about security configuration, consult:
-- [DOCKER_DEPLOYMENT.md](DOCKER_DEPLOYMENT.md) - Deployment guide
-- [.env.example](.env.example) - Available variables
-- [.env.dev](.env.dev) - Development configuration example
-
----
-
-**⚠️ FINAL REMINDER**: Never commit `.env` files with real credentials. Always verify with `git status` before committing.
+For deployment instructions, see 0 seconds; unknown or expired job IDs return 202 PROCESSING. For pipeline details, see [`QUCKSTART.md`](./QUICKSTART.md) and [`DEFINITIVE_GUIDE.md`](./DEFINITIVE_GUIDE.md).

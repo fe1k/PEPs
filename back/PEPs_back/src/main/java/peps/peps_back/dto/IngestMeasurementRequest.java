@@ -31,7 +31,7 @@ public class IngestMeasurementRequest {
      *
      * @param speciesId       identifier of the observed species (optional if {@code moduleId} is supplied)
      * @param moduleId        optional identifier of the transmitting IoT module
-     * @param dataSource      origin of the measurement (e.g., {@code IOT_SENSOR}, {@code EXTERNAL_SYSTEM}, {@code MANUAL_ENTRY})
+     * @param dataSource      origin of the measurement ({@code MANUAL}, {@code EXTERNAL_API}, or {@code IOT_MODULE}; defaults based on caller if omitted)
      * @param measurementType metric category (e.g., {@code WATER_TEMP}, {@code VOCALIZATION_DURATION})
      * @param numericValue    optional quantitative value
      * @param textValue       optional qualitative behavioral note

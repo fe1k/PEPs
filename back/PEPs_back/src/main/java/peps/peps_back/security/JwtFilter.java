@@ -177,8 +177,7 @@ public class JwtFilter implements Filter {
                     || path.startsWith("/audio/download/");
         }
         if ("GET".equalsIgnoreCase(method)) {
-            return (path.startsWith("/sounds/") && path.endsWith("/file"))
-                    || path.startsWith("/audio/download/");
+            return path.startsWith("/audio/download/");
         }
         return false;
     }

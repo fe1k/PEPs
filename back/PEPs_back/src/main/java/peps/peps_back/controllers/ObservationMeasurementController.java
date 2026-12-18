@@ -197,7 +197,9 @@ public class ObservationMeasurementController {
         if (requestedSource != null && !requestedSource.isBlank()) {
             return requestedSource.trim();
         }
-        return isHumanActor ? "MANUAL_ENTRY" : "IOT_TELEMETRY";
+        return isHumanActor
+                ? ObservationMeasurementService.SOURCE_MANUAL
+                : ObservationMeasurementService.SOURCE_IOT_MODULE;
     }
 
     private AuthenticatedActor requireAuthenticatedUser(HttpServletRequest request) {

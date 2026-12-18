@@ -1,59 +1,65 @@
-# Pepsfront
+# PEPs Frontend (`pepsfront`)
 
-This project was generated using [Angular CLI](https://github.com/angular/angular-cli) version 20.3.7.
+Angular web application for monitoring and managing Planète Sauvage environmental enrichment modules, audio catalogs, interactions, users, and audit logs.
 
-## Development server
+**Stack:** Angular 20.3 · Angular Material 20.2 · Angular SSR (`@angular/ssr` + Express 5) · TypeScript 5.9 · Karma / Jasmine
 
-To start a local development server, run:
+## Project Structure
 
-```bash
-ng serve
+```text
+front/pepsfront/
+├── angular.json
+├── package.json
+├── proxy.conf.json
+└── src/
+    ├── environments/
+    │   ├── environment.ts
+    │   └── environment.development.ts
+    └── app/
+        ├── app.routes.ts / app.routes.server.ts
+        ├── app.config.ts / app.config.server.ts
+        ├── components/         # account, archive, audit-logs, dashboard,
+        │                       # interactions, login, modules, sounds, users
+        ├── guards/             # admin.guard.ts, auth.guard.ts, role.guard.ts
+        ├── models/             # interfaces.ts
+        └── services/           # api.ts, audio.ts, auth.ts (+ *.spec.ts)
 ```
 
-Once the server is running, open your browser and navigate to `http://localhost:4200/`. The application will automatically reload whenever you modify any of the source files.
+## Environment & Auth Configuration
 
-## Code scaffolding
+Both `src/environments/environment.ts` and `src/environments/environment.development.ts` point to:
 
-Angular CLI includes powerful code scaffolding tools. To generate a new component, run:
-
-```bash
-ng generate component component-name
+```ts
+export const environment = {
+  production: false,
+  apiUrl: '/api'
+};
 ```
 
-For a complete list of available schematics (such as `components`, `directives`, or `pipes`), run:
+- **Local dev:** `ng serve` uses `proxy.conf.json` to forward `/api` requests to the backend.
+- **Docker / Production:** Nginx reverse-proxies `/api/*` to the backend containers.
+- **JWT Cookie Auth (ENF08):** authentication uses an `HttpOnly`, `SameSite=Strict` cookie named `jwt` (30-minute TTL). All authenticated `HttpClient` calls must include `withCredentials: true`.
+
+For API endpoints and roles, see [`../../docs/API_REFERENCE.md`](../../docs/API_REFERENCE.md) and [`../../docs/openapi.yaml`](../../docs/openapi.yaml).
+
+## Commands
 
 ```bash
-ng generate --help
+# Install dependencies
+npm install
+
+# Start dev server (http://localhost:4200 with proxy.conf.json)
+npm start
+
+# Production build (outputs to dist/)
+npm run build
+
+# Watch build in development mode
+npm run watch
+
+# Run unit tests (Karma + Chrome)
+npm test
+
+# Serve SSR build
+npm run serve:ssr:pepsfront
 ```
-
-## Building
-
-To build the project run:
-
-```bash
-ng build
-```
-
-This will compile your project and store the build artifacts in the `dist/` directory. By default, the production build optimizes your application for performance and speed.
-
-## Running unit tests
-
-To execute unit tests with the [Karma](https://karma-runner.github.io) test runner, use the following command:
-
-```bash
-ng test
-```
-
-## Running end-to-end tests
-
-For end-to-end (e2e) testing, run:
-
-```bash
-ng e2e
-```
-
-Angular CLI does not come with an end-to-end testing framework by default. You can choose one that suits your needs.
-
-## Additional Resources
-
-For more information on using the Angular CLI, including detailed command references, visit the [Angular CLI Overview and Command Reference](https://angular.dev/tools/cli) page.

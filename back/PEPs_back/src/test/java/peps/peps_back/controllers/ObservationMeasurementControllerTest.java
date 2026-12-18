@@ -32,6 +32,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -93,7 +94,7 @@ class ObservationMeasurementControllerTest {
         sampleMeasurement = new ObservationMeasurement();
         sampleMeasurement.setObservationId(900);
         sampleMeasurement.setRecordedAt(LocalDateTime.of(2026, 11, 30, 10, 0));
-        sampleMeasurement.setDataSource("EXTERNAL_SYSTEM");
+        sampleMeasurement.setDataSource(ObservationMeasurementService.SOURCE_EXTERNAL_API);
         sampleMeasurement.setMeasurementType("ACOUSTIC_WHISTLE_RATE");
         sampleMeasurement.setNumericValue(14.5);
         sampleMeasurement.setSpecies(dolphins);
@@ -106,7 +107,7 @@ class ObservationMeasurementControllerTest {
         IngestMeasurementRequest payload = new IngestMeasurementRequest(
                 null,
                 102,
-                "EXTERNAL_SYSTEM",
+                ObservationMeasurementService.SOURCE_EXTERNAL_API,
                 "ACOUSTIC_WHISTLE_RATE",
                 14.5,
                 null,
@@ -125,8 +126,12 @@ class ObservationMeasurementControllerTest {
                 .andExpect(jsonPath("$.observationId", is(900)))
                 .andExpect(jsonPath("$.speciesId", is(3)))
                 .andExpect(jsonPath("$.speciesName", is("Dolphins")))
+                .andExpect(jsonPath("$.dataSource", is(ObservationMeasurementService.SOURCE_EXTERNAL_API)))
                 .andExpect(jsonPath("$.numericValue", is(14.5)));
 
+        verify(observationMeasurementService).ingestMeasurement(
+                argThat(m -> m != null
+                        && ObservationMeasurementService.SOURCE_EXTERNAL_API.equals(m.getDataSource())));
         verify(auditService, never()).logEntityAction(any(), any(), any(), any(), any());
     }
 
@@ -139,7 +144,7 @@ class ObservationMeasurementControllerTest {
         ObservationMeasurement manualSaved = new ObservationMeasurement();
         manualSaved.setObservationId(901);
         manualSaved.setRecordedAt(LocalDateTime.of(2026, 11, 30, 10, 15));
-        manualSaved.setDataSource("MANUAL_ENTRY");
+        manualSaved.setDataSource(ObservationMeasurementService.SOURCE_MANUAL);
         manualSaved.setMeasurementType("BEHAVIOR_NOTE");
         manualSaved.setTextValue("Active foraging near canopy");
         manualSaved.setSpecies(saimiris);
@@ -168,7 +173,7 @@ class ObservationMeasurementControllerTest {
                         .content(objectMapper.writeValueAsString(payload)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.observationId", is(901)))
-                .andExpect(jsonPath("$.dataSource", is("MANUAL_ENTRY")))
+                .andExpect(jsonPath("$.dataSource", is(ObservationMeasurementService.SOURCE_MANUAL)))
                 .andExpect(jsonPath("$.userId", is(2)))
                 .andExpect(jsonPath("$.userLogin", is("soigneur_saimiri")));
 
@@ -179,13 +184,17 @@ class ObservationMeasurementControllerTest {
                 eq(901),
                 any(String.class)
         );
+
+        verify(observationMeasurementService).ingestMeasurement(
+                argThat(m -> m != null
+                        && ObservationMeasurementService.SOURCE_MANUAL.equals(m.getDataSource())));
     }
 
     @Test
     @DisplayName("POST /measurements as ROLE_CHERCHEUR should return 403 Forbidden")
     void ingestMeasurement_AsResearcher_ShouldReturn403Forbidden() throws Exception {
         IngestMeasurementRequest payload = new IngestMeasurementRequest(
-                2, null, "MANUAL_ENTRY", "BEHAVIOR_NOTE", null, "Test", null, null);
+                2, null, ObservationMeasurementService.SOURCE_MANUAL, "BEHAVIOR_NOTE", null, "Test", null, null);
 
         mockMvc.perform(post("/measurements")
                         .requestAttr("userId", 3)
