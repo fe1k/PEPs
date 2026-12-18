@@ -2,7 +2,7 @@
 
 Angular web application for monitoring and managing Planète Sauvage environmental enrichment modules, audio catalogs, interactions, users, and audit logs.
 
-**Stack:** Angular 20.3 · Angular Material 20.2 · Angular SSR (`@angular/ssr` + Express 5) · TypeScript 5.9 · Karma / Jasmine
+**Stack:** Angular 20.3, Angular Material 20.2, TypeScript 5.9, Karma / Jasmine
 
 ## Project Structure
 
@@ -16,13 +16,20 @@ front/pepsfront/
     │   ├── environment.ts
     │   └── environment.development.ts
     └── app/
-        ├── app.routes.ts / app.routes.server.ts
-        ├── app.config.ts / app.config.server.ts
-        ├── components/         # account, archive, audit-logs, dashboard,
-        │                       # interactions, login, modules, sounds, users
+        ├── app.ts / app.html   # shell: sidenav, toolbar, router outlet
+        ├── app.routes.ts       # routes, titles and guards
+        ├── app.config.ts       # providers (router, HTTP + interceptor, title strategy)
+        ├── layout.ts           # phone breakpoint and start page (/home or /dashboard)
+        ├── page-title.strategy.ts
+        ├── paginator-intl.ts   # French labels for mat-paginator
+        ├── components/         # account, audit-logs, dashboard, exports, home,
+        │                       # interactions, login, modules, sounds, users,
+        │                       # shared/page-state (loading / empty / error)
         ├── guards/             # admin.guard.ts, auth.guard.ts, role.guard.ts
+        ├── interceptors/       # session-expired.interceptor.ts (redirects to /login on 401)
         ├── models/             # interfaces.ts
-        └── services/           # api.ts, audio.ts, auth.ts (+ *.spec.ts)
+        ├── services/           # api.ts, audio.ts, auth.ts (+ *.spec.ts)
+        └── testing/            # test helpers (auth mock)
 ```
 
 ## Environment & Auth Configuration
@@ -37,7 +44,8 @@ export const environment = {
 ```
 
 - **Local dev:** `ng serve` uses `proxy.conf.json` to forward `/api` requests to the backend.
-- **Docker / Production:** Nginx reverse-proxies `/api/*` to the backend containers.
+- **Docker / Production:** the app is a client-side build (`dist/pepsfront/browser`) served as static files by Nginx, which also reverse-proxies `/api/*` to the backend containers.
+- **Phones:** below 768px the menu opens over the page and the app starts on `/home`. On bigger screens it starts on `/dashboard`.
 - **JWT Cookie Auth (ENF08):** authentication uses an `HttpOnly`, `SameSite=Strict` cookie named `jwt` (30-minute TTL). All authenticated `HttpClient` calls must include `withCredentials: true`.
 
 For API endpoints and roles, see [`../../docs/API_REFERENCE.md`](../../docs/API_REFERENCE.md) and [`../../docs/openapi.yaml`](../../docs/openapi.yaml).
@@ -60,6 +68,6 @@ npm run watch
 # Run unit tests (Karma + Chrome)
 npm test
 
-# Serve SSR build
-npm run serve:ssr:pepsfront
+# Run unit tests once, headless (CI or no desktop browser)
+CI=true npx ng test --watch=false --browsers=ChromeHeadlessCI
 ```
