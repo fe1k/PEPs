@@ -24,7 +24,7 @@ PEPs is a web-based monitoring and management system for Planète Sauvage enviro
 - **Object Storage**: MinIO 8.6 (S3-compatible)
 
 ### Frontend
-- **Framework**: Angular 20.3 with Angular SSR (`@angular/ssr` + Express 5)
+- **Framework**: Angular 20.3, client-side rendered (static build served by Nginx)
 - **UI Library**: Angular Material 20.2
 - **Tooling**: TypeScript 5.9, Angular CLI 20.3, Karma / Jasmine
 
@@ -106,14 +106,18 @@ npm install
 npm start  # http://localhost:4200 (proxies /api via proxy.conf.json)
 ```
 
+To test on a phone connected to the same network, run `npx ng serve --host 0.0.0.0` and open `http://<computer-ip>:4200`. With the full Docker stack, open the Nginx address (`http://<computer-ip>`) instead, because the frontend container does not proxy `/api`.
+
 ## Usage
 
 ### Web Interface
+- **Home (phones)**: Start page on small screens (below 768px), with module alerts, a card per species and shortcuts to the other pages
 - **Dashboard**: Global statistics and active modules per species
 - **Modules**: Monitor statuses and update config (volume, mode, assigned playlist)
 - **Interactions**: Browse historical module interactions
 - **Sounds**: Manage audio files and playlists backed by MinIO
-- **Archive & Audit Logs**: Review audit trail and archive historical records (`ROLE_ADMIN`)
+- **Export**: Download interactions for a species and date range as CSV
+- **Audit Logs**: Review the audit trail (`ROLE_ADMIN`)
 - **Users & Account**: Manage user accounts, roles, and assigned species
 
 ### IoT Integration & API Reference
@@ -155,6 +159,9 @@ mvn javadoc:javadoc
 # Frontend unit tests (Karma + Jasmine + Chrome)
 cd front/pepsfront
 npm test
+
+# Frontend unit tests, headless (CI or no desktop browser)
+CI=true npx ng test --watch=false --browsers=ChromeHeadlessCI
 ```
 
 ### Code Quality

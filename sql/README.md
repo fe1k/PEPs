@@ -24,10 +24,10 @@ docker compose up
 
 | File | Purpose | Idempotent |
 |------|---------|-----------|
-| `00_schema.sql` | Creates the `peps` schema | ✅ |
-| `01_create_tables.sql` | Creates all tables, PKs, FKs and constraints (matches the MPD) | ❌ (fresh DB only) |
-| `10_seed_data.sql` | Base / demo dataset: species, users, playlists, sounds, modules, interactions | ✅ |
-| `20_seed_archive_test.sql` | Test data for the archive feature (old + recent audit logs and interactions) | ❌ |
+| `00_schema.sql` | Creates the `peps` schema | Yes |
+| `01_create_tables.sql` | Creates all tables, PKs, FKs and constraints (matches the MPD) | No (fresh DB only) |
+| `10_seed_data.sql` | Base / demo dataset: species, users, playlists, sounds, modules, interactions | Yes |
+| `20_seed_archive_test.sql` | Test data for the archive feature (old + recent audit logs and interactions) | No |
 
 ### Naming convention
 
